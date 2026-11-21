@@ -20,9 +20,25 @@ HEADERS := $(wildcard inc/*.h)
 OBJECTS := $(patsubst src/%.c,$(BUILD_DIR)/%.rel,$(SOURCES))
 TOOLS := tools/vocab_gen.py tools/ui_gen.py tools/check_encoding.py
 
-.PHONY: all sim clean vocab ui check-encoding check-generated hosttest
+.PHONY: all sim clean vocab ui check-encoding check-generated hosttest lcdtest
 
 all: $(TARGET).hex
+	@echo "device image : $(TARGET).hex"
+	@echo "simulation   : $(BUILD_DIR)/sim/main.hex  (drives no real LCD)"
+
+lcdtest: $(BUILD_DIR)/lcdtest.hex
+	@echo "panel smoke test: $(BUILD_DIR)/lcdtest.hex"
+
+LCDTEST_OBJECTS := $(BUILD_DIR)/lcdtest_main.rel $(BUILD_DIR)/lcdtest_lcd.rel
+
+$(BUILD_DIR)/lcdtest_lcd.rel: src/lcd12864.c $(HEADERS) Makefile | $(BUILD_DIR)
+	$(SDCC) $(DEVICE_FLAGS) $(CPPFLAGS) --std-c99 $(OPT) -Iinc -c -o $@ $<
+
+$(BUILD_DIR)/lcdtest_main.rel: tools/lcdtest_main.c $(HEADERS) Makefile | $(BUILD_DIR)
+	$(SDCC) $(DEVICE_FLAGS) $(CPPFLAGS) --std-c99 $(OPT) -Iinc -c -o $@ $<
+
+$(BUILD_DIR)/lcdtest.hex: $(LCDTEST_OBJECTS) Makefile
+	$(SDCC) $(DEVICE_FLAGS) --out-fmt-ihx -o $@ $(LCDTEST_OBJECTS)
 
 sim:
 	$(MAKE) BUILD_DIR=$(BUILD_DIR)/sim SIMULATOR=1 all

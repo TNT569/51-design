@@ -486,15 +486,22 @@ void main(void) {
   timer_init();
   lcd_init();
   display_invalidate();
+  /* Visible proof that the panel and the driver work, printed before anything
+   * that touches the EEPROM: if this line never appears, the fault is in the
+   * wiring/driver or in the flashed image, not in the storage layer. */
+  row_begin();
+  row_add("ST7920 12864 OK");
+  row_show(0);
+
   error_log_init();
   vocab_init();
+  screen = SCREEN_MENU;
+  menu = 0;
+  draw_screen();
 #ifndef WORD_TESTER_SIMULATOR
   uart_init();
   serial_vocab_init();
 #endif
-  screen = SCREEN_MENU;
-  menu = 0;
-  draw_screen();
 
   while (1) {
     event = key_next();

@@ -25,6 +25,14 @@ static uint8_t sim_column;
     __asm nop __endasm;                                                        \
   } while (0)
 
+/* The known-good demo keeps CS high for the whole session: this module latches
+ * the 24-bit frame on the 24th SCLK edge and ignores CS transitions. Driving CS
+ * low after every byte is the only functional difference to the demo, so it is
+ * now opt-in: define LCD_CS_PULSE_PER_BYTE for a module that needs CS edges. */
+#ifndef LCD_CS_PULSE_PER_BYTE
+#define LCD_CS_PULSE_PER_BYTE 0
+#endif
+
 static void serial_bit(uint8_t value) {
   LCD_SCLK = 0;
   LCD_SID = value;
@@ -38,7 +46,9 @@ static void serial_bit(uint8_t value) {
 static void send_byte(uint8_t is_data, uint8_t value) {
   uint8_t i;
 
+#if LCD_CS_PULSE_PER_BYTE
   LCD_CS = 1;
+#endif
   for (i = 0; i < 5u; ++i) {
     serial_bit(1);
   }
@@ -57,7 +67,9 @@ static void send_byte(uint8_t is_data, uint8_t value) {
   for (i = 0; i < 4u; ++i) {
     serial_bit(0);
   }
+#if LCD_CS_PULSE_PER_BYTE
   LCD_CS = 0;
+#endif
   delay_us(72);
 }
 
@@ -112,8 +124,10 @@ void lcd_init(void) {
 #ifdef WORD_TESTER_SIMULATOR
   lcd_write_cmd(0x01u);
 #else
-  LCD_CS = 0;
-  LCD_SCLK = 0;
+  /* Idle levels exactly as the demo leaves them after reset (P2 = 0xFF). */
+  LCD_CS = 1;
+  LCD_SID = 1;
+  LCD_SCLK = 1;
   delay_ms(40);
 
   /* Wake up the controller: 8-bit basic instruction set, display on,
@@ -124,7 +138,7 @@ void lcd_init(void) {
   delay_us(200);
   lcd_write_cmd(0x0c);
   lcd_write_cmd(0x01);
-  delay_ms(2);
+  delay_ms(10);
   lcd_write_cmd(0x06);
 #endif
 }
