@@ -65,15 +65,6 @@ static void row_add_digit(uint8_t value) {
   }
 }
 
-/* Word fields live in BUFFER_SPACE (XRAM on STC, idata on AT89C52), so they are
- * copied with direct addressing instead of a generic pointer. */
-static void row_add_word(const char BUFFER_SPACE *text) {
-  while (*text && row_length < DISPLAY_COLS) {
-    row_text[row_length++] = *text++;
-  }
-  row_text[row_length] = '\0';
-}
-
 static void row_add(const char *text) {
   while (*text && row_length < DISPLAY_COLS) {
     row_text[row_length++] = *text++;
@@ -81,8 +72,6 @@ static void row_add(const char *text) {
   row_text[row_length] = '\0';
 }
 
-/* Repeated subtraction instead of 16-bit divide/modulo: saves both library
- * routines and a couple of hundred bytes of code. */
 static void row_add_number(uint8_t value, uint8_t digits) {
   if (digits >= 3u) {
     uint8_t hundreds = 0;
@@ -169,19 +158,19 @@ static void draw_word(void) {
   row_add("]");
   if (revealed) {
     row_add(" ");
-    row_add_word(vocab_word.part);
+    row_add((const char *)vocab_word.part);
   } else if (!list_errors) {
     row_add(UI_TAG_DAILY);
   }
   row_show(0);
 
   row_begin();
-  row_add_word(vocab_word.spelling);
+  row_add((const char *)vocab_word.spelling);
   row_show(1);
 
   if (!revealed) {
     row_begin();
-    row_add_word(vocab_word.part);
+    row_add((const char *)vocab_word.part);
     row_show(2);
     row_begin();
     row_add(UI_HINT_MEANING);

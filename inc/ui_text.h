@@ -9,7 +9,7 @@
 #define UI_MENU_1 "1.每日背词"
 #define UI_MENU_2 "2.重点错词("
 #define UI_MENU_3 "3.热词库导入"
-#define UI_MENU_4 "4.清空/设置"
+#define UI_MENU_4 "4.清空错词本"
 #define UI_CLOSE_PAREN ")"
 #define UI_TAG_DAILY "普通"
 #define UI_TAG_ERROR "错词"

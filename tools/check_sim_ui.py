@@ -87,41 +87,41 @@ def run(screen):
 
 
 def main():
-    menu0 = [">1.每日背词", " 2.重点错词(00)", " 3.热词库导入", " 4.清空/设置"]
+    menu0 = [">1. 每日背词", " 2. 重点错词(00)", " 3. 热词库导入", " 4. 清空错词本"]
     screen = Screen(symbol_address())
     screen.rows(*menu0)
 
-    # Demo round: word 1 is revealed, judged known, then word 2 is judged wrong.
-    screen.press(KEY_OK, ["[001/008]普通", "abandon", "v.", "[按OK看释义]"])
-    screen.press(KEY_OK, ["[001/008] v.", "abandon", "放弃,遗弃,抛弃",
-                          "X记错 V掌握"])
-    screen.press(KEY_OK, ["[002/008]普通", "accurate", "a.", "[按OK看释义]"])
-    screen.press(KEY_DOWN, ["[003/008]普通", "benefit", "n.", "[按OK看释义]"])
-    screen.press(KEY_UP, ["[002/008]普通", "accurate", "a.", "[按OK看释义]"])
-    screen.press(KEY_OK, ["[002/008] a.", "accurate", "准确的,精确的",
-                          "X记错 V掌握"])
-    screen.press(KEY_CANCEL, ["[003/008]普通", "benefit", "n.", "[按OK看释义]"])
+    # The ST7920 needs full-width characters on even DDRAM columns, so the row
+    # builder inserts one space after an odd-length ASCII prefix. The expected
+    # rows below include those pads.
+    screen.press(KEY_OK, ["[001/008] 普通", "abandon", "v.", "[ 按OK看释义]"])
+    screen.press(KEY_OK, ["[001/008] v.", "abandon", "放弃, 遗弃, 抛弃",
+                          "X 记错 V掌握"])
+    screen.press(KEY_OK, ["[002/008] 普通", "accurate", "a.", "[ 按OK看释义]"])
+    screen.press(KEY_DOWN, ["[003/008] 普通", "benefit", "n.", "[ 按OK看释义]"])
+    screen.press(KEY_UP, ["[002/008] 普通", "accurate", "a.", "[ 按OK看释义]"])
+    screen.press(KEY_OK, ["[002/008] a.", "accurate", "准确的, 精确的",
+                          "X 记错 V掌握"])
+    screen.press(KEY_CANCEL, ["[003/008] 普通", "benefit", "n.", "[ 按OK看释义]"])
 
-    # Back to the menu: exactly one word is in the error book.
-    screen.press(KEY_CANCEL, [">1.每日背词", " 2.重点错词(01)",
-                              " 3.热词库导入", " 4.清空/设置"])
-    screen.press(KEY_DOWN, [" 1.每日背词", ">2.重点错词(01)", " 3.热词库导入",
-                            " 4.清空/设置"])
-    screen.press(KEY_OK, ["[错词01/01]", "accurate", "a.", "[按OK看释义]"])
-    screen.press(KEY_OK, ["[错词01/01] a.", "accurate", "准确的,精确的",
-                          "X保留 V消灭"])
-    # Removing the last wrong word returns to the menu with an empty book.
-    screen.press(KEY_OK, [" 1.每日背词", ">2.重点错词(00)", " 3.热词库导入",
-                          " 4.清空/设置"])
+    screen.press(KEY_CANCEL, [">1. 每日背词", " 2. 重点错词(01)",
+                              " 3. 热词库导入", " 4. 清空错词本"])
+    screen.press(KEY_DOWN, [" 1. 每日背词", ">2. 重点错词(01)",
+                            " 3. 热词库导入", " 4. 清空错词本"])
+    screen.press(KEY_OK, ["[ 错词01/01]", "accurate", "a.", "[ 按OK看释义]"])
+    screen.press(KEY_OK, ["[ 错词01/01] a.", "accurate", "准确的, 精确的",
+                          "X 保留 V消灭"])
+    screen.press(KEY_OK, [" 1. 每日背词", ">2. 重点错词(00)",
+                          " 3. 热词库导入", " 4. 清空错词本"])
 
     # SUMMARY is a hard requirement: grade the whole round and check the page.
-    screen.press(KEY_UP, [">1.每日背词", " 2.重点错词(00)", " 3.热词库导入",
-                          " 4.清空/设置"])
-    screen.press(KEY_OK, ["[001/008]普通", "abandon", "v.", "[按OK看释义]"])
+    screen.press(KEY_UP, [">1. 每日背词", " 2. 重点错词(00)",
+                          " 3. 热词库导入", " 4. 清空错词本"])
+    screen.press(KEY_OK, ["[001/008] 普通", "abandon", "v.", "[ 按OK看释义]"])
     for _ in range(8):
         screen.press(KEY_OK)  # reveal
         screen.press(KEY_OK)  # mark known
-    screen.rows("已答:08 掌握:08", "正确率:100%", "", "OK:重测 X:菜单")
+    screen.rows("已答:08 掌握:08", "正确率:100%", "", "OK: 重测 X: 菜单")
 
     actual = run(screen)
     if actual != screen.expected:

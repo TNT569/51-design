@@ -13,9 +13,17 @@ import sys
 
 SEARCH = ("src/*.c", "src/*.h", "inc/*.h")
 
+# Generated ASCII-only tables must stay escaped: raw GB2312 bytes in a C string
+# literal silently lose a byte when an editor or tool re-saves the file.
+ASCII_ONLY = ("inc/vocab_builtin.h",)
+
 
 def check(path):
     data = path.read_bytes()
+    if path.name in {pathlib.Path(name).name for name in ASCII_ONLY}:
+        if any(byte >= 0x80 for byte in data):
+            return "must be pure ASCII (raw \\xNN escapes only)"
+        return None
     if all(byte < 0x80 for byte in data):
         return None
     if b"\xff" in data:

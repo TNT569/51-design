@@ -46,16 +46,33 @@ static void flush_row(uint8_t row) {
 
 void display_row_bytes(uint8_t row, const uint8_t BUFFER_SPACE *bytes,
                        uint8_t length) {
-  uint8_t column;
+  uint8_t column = 0;
+  uint8_t index = 0;
 
   if (row >= DISPLAY_ROWS) {
     return;
   }
-  if (length > DISPLAY_COLS) {
-    length = DISPLAY_COLS;
-  }
-  for (column = 0; column < length; ++column) {
-    line[column] = bytes[column];
+  /* The ST7920 only decodes a full-width pair when its lead byte sits on an even
+   * DDRAM address; at an odd address it shows a blank and every following byte
+   * re-pairs, which turns the rest of the row into garbage. Insert one space
+   * before such a character. */
+  while (index < length && column < DISPLAY_COLS) {
+    uint8_t value = bytes[index];
+
+    if (value >= 0x81u) {
+      if ((column & 1u) && column + 1u < DISPLAY_COLS) {
+        line[column++] = (uint8_t)' ';
+      }
+      if (column + 2u > DISPLAY_COLS) {
+        break;
+      }
+      line[column++] = value;
+      line[column++] = bytes[index + 1u];
+      index += 2u;
+    } else {
+      line[column++] = value;
+      ++index;
+    }
   }
   while (column < DISPLAY_COLS) {
     line[column++] = (uint8_t)' ';
