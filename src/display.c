@@ -4,12 +4,19 @@
 
 #include "common.h"
 #include "lcd12864.h"
+#include "memspace.h"
 
+static BUFFER_SPACE uint8_t line[DISPLAY_COLS];
+
+#ifndef WORD_TESTER_NO_XRAM
+/* Changed-row detection needs 64 bytes; only the STC parts have the AUXRAM for
+ * it, so the AT89C52 build rewrites whole rows instead. */
 static __xdata uint8_t shadow[DISPLAY_ROWS][DISPLAY_COLS];
-static __xdata uint8_t line[DISPLAY_COLS];
-static __idata uint8_t valid_rows;
+static uint8_t valid_rows;
+#endif
 
 static void flush_row(uint8_t row) {
+#ifndef WORD_TESTER_NO_XRAM
   uint8_t column;
   uint8_t changed = 0;
 
@@ -26,15 +33,19 @@ static void flush_row(uint8_t row) {
   if (!changed) {
     return;
   }
+#endif
   lcd_set_line(row);
   lcd_write_row(line);
+#ifndef WORD_TESTER_NO_XRAM
   for (column = 0; column < DISPLAY_COLS; ++column) {
     shadow[row][column] = line[column];
   }
   valid_rows |= (uint8_t)(1u << row);
+#endif
 }
 
-void display_row_bytes(uint8_t row, const uint8_t __xdata *bytes, uint8_t length) {
+void display_row_bytes(uint8_t row, const uint8_t BUFFER_SPACE *bytes,
+                       uint8_t length) {
   uint8_t column;
 
   if (row >= DISPLAY_ROWS) {
@@ -53,5 +64,7 @@ void display_row_bytes(uint8_t row, const uint8_t __xdata *bytes, uint8_t length
 }
 
 void display_invalidate(void) {
+#ifndef WORD_TESTER_NO_XRAM
   valid_rows = 0;
+#endif
 }

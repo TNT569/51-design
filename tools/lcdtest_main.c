@@ -6,11 +6,10 @@
  *             so they must appear even if the extended RAM is broken;
  *   row 3     is "XRAM OK" or "XRAM BAD!".
  *
- *   all four rows + XRAM OK   -> driver and XRAM are fine; the fault is later
- *                               in the boot path (storage) or the wrong hex
- *   rows 0..2 but XRAM BAD!   -> the chip's auxiliary RAM is not usable, which
- *                               explains a completely blank screen in the full
- *                               firmware (all row buffers live in XRAM)
+ *   all four rows + XRAM OK   -> driver and XRAM are fine (STC89C52RC)
+ *   rows 0..2 but "NO XRAM"   -> normal on an AT89C52: it has no MOVX RAM at
+ *                               all, which is why the full firmware needs the
+ *                               -DWORD_TESTER_NO_XRAM profile there
  *   nothing at all            -> wiring / PSB / contrast / CS polarity; retry
  *                               with -DLCD_CS_PULSE_PER_BYTE=1
  */
@@ -49,7 +48,7 @@ static const __code char msg0[] = "ST7920 12864 OK ";
 static const __code char msg1[] = "3-wire serial   ";
 static const __code char msg2[] = "\xd6\xd0\xce\xc4\xb2\xe2\xca\xd4 OK     ";
 static const __code char msg_ok[] = "XRAM OK         ";
-static const __code char msg_bad[] = "XRAM BAD!       ";
+static const __code char msg_bad[] = "NO XRAM (AT89C) ";
 
 static volatile __xdata uint8_t probe[4];
 

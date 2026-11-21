@@ -5,11 +5,17 @@ TARGET := $(BUILD_DIR)/main
 SOURCES := $(wildcard src/*.c)
 XRAM_SIZE := 256
 OPT ?= --opt-code-size
+# Profiles:
+#   make          STC89C52RC: real LCD, IAP EEPROM, UART import, XRAM buffers
+#   make sim      UI only: LCD stub (idata frame buffer), no EEPROM/UART     -> s51 row dump
+#   make simlcd   real LCD, no EEPROM/UART, NO XRAM (AT89C52 / simulator)    -> Proteus + ST7920
 ifeq ($(SIMULATOR),1)
-# The simulator keeps the 8052 internal XRAM: the display row cache and the
-# word buffers live there on the real part too. Only flash-backed features
-# (IAP EEPROM, UART import) are compiled out.
-CPPFLAGS += -DWORD_TESTER_SIMULATOR
+CPPFLAGS += -DWORD_TESTER_SIMULATOR -DWORD_TESTER_LCD_STUB
+SOURCES := $(filter-out src/eeprom_record.c src/iap_eeprom.c src/serial_vocab.c src/uart.c,$(SOURCES))
+endif
+ifeq ($(SIMLCD),1)
+XRAM_SIZE := 0
+CPPFLAGS += -DWORD_TESTER_SIMULATOR -DWORD_TESTER_NO_XRAM
 SOURCES := $(filter-out src/eeprom_record.c src/iap_eeprom.c src/serial_vocab.c src/uart.c,$(SOURCES))
 endif
 CODE_SIZE ?= 8192
@@ -20,11 +26,12 @@ HEADERS := $(wildcard inc/*.h)
 OBJECTS := $(patsubst src/%.c,$(BUILD_DIR)/%.rel,$(SOURCES))
 TOOLS := tools/vocab_gen.py tools/ui_gen.py tools/check_encoding.py
 
-.PHONY: all sim clean vocab ui check-encoding check-generated hosttest lcdtest
+.PHONY: all sim simlcd clean vocab ui check-encoding check-generated hosttest lcdtest
 
 all: $(TARGET).hex
 	@echo "device image : $(TARGET).hex"
-	@echo "simulation   : $(BUILD_DIR)/sim/main.hex  (drives no real LCD)"
+	@echo "simulation   : $(BUILD_DIR)/sim/main.hex  (LCD stub, s51 row dump)"
+	@echo "sim + display: $(BUILD_DIR)/simlcd/main.hex (AT89C52, real SPI, no XRAM)"
 
 lcdtest: $(BUILD_DIR)/lcdtest.hex
 	@echo "panel smoke test: $(BUILD_DIR)/lcdtest.hex"
@@ -42,6 +49,9 @@ $(BUILD_DIR)/lcdtest.hex: $(LCDTEST_OBJECTS) Makefile
 
 sim:
 	$(MAKE) BUILD_DIR=$(BUILD_DIR)/sim SIMULATOR=1 all
+
+simlcd:
+	$(MAKE) BUILD_DIR=$(BUILD_DIR)/simlcd SIMLCD=1 all
 
 vocab: inc/vocab_builtin.h
 ui: inc/ui_text.h

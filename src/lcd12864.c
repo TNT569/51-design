@@ -5,7 +5,7 @@
 #include "common.h"
 #include "timer.h"
 
-#ifdef WORD_TESTER_SIMULATOR
+#ifdef WORD_TESTER_LCD_STUB
 
 /* The 8052 simulator has no ST7920 attached. Rows are captured here so that
  * tools/check_sim_ui.py can dump them from the internal RAM and decode GB2312.
@@ -76,7 +76,7 @@ static void send_byte(uint8_t is_data, uint8_t value) {
 #endif
 
 void lcd_write_cmd(uint8_t command) {
-#ifdef WORD_TESTER_SIMULATOR
+#ifdef WORD_TESTER_LCD_STUB
   if (command == 0x01u) {
     uint8_t row;
     uint8_t column;
@@ -94,7 +94,7 @@ void lcd_write_cmd(uint8_t command) {
 }
 
 void lcd_write_data(uint8_t value) {
-#ifdef WORD_TESTER_SIMULATOR
+#ifdef WORD_TESTER_LCD_STUB
   if (sim_row < DISPLAY_ROWS && sim_column < DISPLAY_COLS) {
     lcd_sim_screen[sim_row][sim_column++] = value;
   }
@@ -104,7 +104,7 @@ void lcd_write_data(uint8_t value) {
 }
 
 void lcd_set_line(uint8_t row) {
-#ifdef WORD_TESTER_SIMULATOR
+#ifdef WORD_TESTER_LCD_STUB
   sim_row = row;
   sim_column = 0;
 #else
@@ -121,7 +121,7 @@ void lcd_write_row(const uint8_t *bytes) {
 }
 
 void lcd_init(void) {
-#ifdef WORD_TESTER_SIMULATOR
+#ifdef WORD_TESTER_LCD_STUB
   lcd_write_cmd(0x01u);
 #else
   /* Idle levels exactly as the demo leaves them after reset (P2 = 0xFF). */

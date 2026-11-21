@@ -66,8 +66,9 @@ tools/check_encoding.py / check_sim_ui.py / host_protocol_test.c / host_stubs.c
 | 旧 1602 版 | 6288 / 8192 | +1904 | 106/256 | 89B |
 | 上一版（重设计） | 11295 / 8192 | **−3103** | 254/256 | 99B |
 | **本版（精简 + 点屏对齐）** | **7864 / 8192** | **+328** | 197/256 | 131B |
-| `make sim`（无 EEPROM/UART） | 4846 / 8192 | +3346 | 153/256 | 110B |
-| `make lcdtest`（仅点屏冒烟） | 796 / 8192 | — | 16/256 | — |
+| `make sim`（帧缓存 stub，无 EEPROM/UART） | 4846 / 8192 | +3346 | 153/256 | 110B |
+| `make simlcd`（真 SPI + 无 XRAM，AT89C52/Proteus） | 4745 / 8192 | +3447 | **0** | 90B |
+| `make lcdtest`（仅点屏冒烟） | 826 / 8192 | — | 4/256 | — |
 
 真机版分模块：main 1969、vocab 1638、error_log 835、serial_vocab 601、lcd12864 328、
 iap 290、uart 261、eeprom_record 254、display 252、key 230、timer 180，
@@ -79,12 +80,32 @@ iap 290、uart 261、eeprom_record 254、display 252、key 230、timer 180，
 
 若换 16K/32K 芯片，`make CODE_SIZE=16384 EEPROM_BASE=0x4000` 可直接构建（余量更大）。
 
-## 6. 构建与工具
+## 6. 构建配置（三套镜像）
+
+| 目标 | 产物 | 显示 | 存储/串口 | XRAM | 用途 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `make` | `build/main.hex` | 真 SPI | IAP EEPROM + UART | 197B（STC AUXRAM） | STC89C52RC 真机 |
+| `make simlcd` | `build/simlcd/main.hex` | **真 SPI** | 编译掉 | **0**（全放 idata） | Proteus/AT89C52 + ST7920 模型 |
+| `make sim` | `build/sim/main.hex` | idata 帧缓存（不驱动引脚） | 编译掉 | 0 | `s51` 脚本 dump 校验 |
+| `make lcdtest` | `build/lcdtest.hex` | 真 SPI | 无 | 仅 4B 自检 | 点屏冒烟 |
+
+**为什么必须区分 `__xdata`**：
+
+| 芯片 | 片内 RAM | MOVX（`__xdata`） |
+| :--- | :--- | :--- |
+| AT89C52 | 256B = 128B 直接 + 128B 间接 | 走外部总线；无外扩时读回 `0xFF` |
+| STC89C52RC | 512B = 上面 256B + 256B AUXRAM | 可用（`AUXR.EXTRAM=0`） |
+
+AT89C52 上把行缓冲放 `__xdata` 会读出 `0xFF`，整行写 `0xFF` → 屏上“完全干净”。
+因此 `WORD_TESTER_NO_XRAM` 把 `BUFFER_SPACE` 切到 `__idata`，并编译掉 4×16 行 shadow
+（改回整行刷新）；`build/simlcd/main.hex` 实测 4745B ROM、XRAM 0、栈 90B。
 
 ```bash
-make                                  # 真机固件 build/main.hex（8192/0x2000）
+make                                  # 真机固件（8192/0x2000）
+make simlcd                           # AT89C52/Proteus：真点屏、无 XRAM、无 EEPROM/UART
 make CODE_SIZE=16384 EEPROM_BASE=0x4000   # 换 RD+ 芯片时
-make sim                              # 仿真固件（编译掉 EEPROM/UART，用 8052 内部 XRAM）
+make sim                              # s51 UI 校验镜像（帧缓存 stub）
+make lcdtest                          # 最小点屏固件（826B）
 make vocab / make ui                  # 重新生成词库/文案头文件（生成物已入库）
 make check-encoding / check-generated # 编码与生成物一致性
 make hosttest                         # PC 上跑导入协议 + 双 Bank 提交

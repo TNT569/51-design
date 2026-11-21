@@ -1,6 +1,7 @@
 #ifndef COMMON_H
 #define COMMON_H
 
+#include "memspace.h"
 #include "reg52.h"
 
 /* ST7920 12864 text LCD, three-wire synchronous serial interface.

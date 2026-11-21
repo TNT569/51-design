@@ -15,11 +15,11 @@ typedef char WordFitsSlot[(sizeof(Word) + EEPROM_RECORD_OVERHEAD <= VOCAB_SLOT_S
 typedef char SlotsPerSectorFit[(VOCAB_SLOTS_PER_SECTOR * VOCAB_SLOT_SIZE
                                 <= VOCAB_SECTOR_BYTES) ? 1 : -1];
 
-__xdata Word vocab_word;
+BUFFER_SPACE Word vocab_word;
 
-static __xdata uint8_t selection[BITMAP_BYTES];
-static __xdata uint8_t graded[BITMAP_BYTES];
-static __xdata uint8_t error_selection[BITMAP_BYTES];
+static BUFFER_SPACE uint8_t selection[BITMAP_BYTES];
+static BUFFER_SPACE uint8_t graded[BITMAP_BYTES];
+static BUFFER_SPACE uint8_t error_selection[BITMAP_BYTES];
 static __idata uint8_t active_bank;
 static __idata uint8_t dynamic_count;
 static __idata uint8_t total;
@@ -57,7 +57,7 @@ static uint16_t slot_address(uint8_t bank, uint8_t slot) {
   return (uint16_t)(address + ((uint16_t)slot << 5) + ((uint16_t)slot << 3));
 }
 
-static bool read_slot(uint8_t bank, uint8_t slot, Word __xdata *word) {
+static bool read_slot(uint8_t bank, uint8_t slot, Word BUFFER_SPACE *word) {
   if (!eeprom_record_load(slot_address(bank, slot), (uint8_t __xdata *)word,
                           sizeof(*word))) {
     return false;
@@ -93,7 +93,7 @@ uint8_t vocab_dynamic_count(void) {
 
 /* Cheap structural check: printable ASCII fields, meaning within one row, and
  * a complete GB2312 pair sequence (no half character at the end). */
-bool vocab_word_valid(const Word __xdata *word) {
+bool vocab_word_valid(const Word BUFFER_SPACE *word) {
   uint8_t index;
 
   for (index = 0; word->spelling[index]; ++index) {
@@ -149,7 +149,7 @@ bool vocab_import_begin(uint8_t count) {
 #endif
 }
 
-bool vocab_import_record(uint8_t index, const Word __xdata *word) {
+bool vocab_import_record(uint8_t index, const Word BUFFER_SPACE *word) {
 #ifndef WORD_TESTER_SIMULATOR
   if (!importing || index >= staging_count) {
     return false;
@@ -196,9 +196,9 @@ static bool has_word(uint8_t id) {
   return id < BUILTIN_COUNT || (uint8_t)(id - BUILTIN_COUNT) < dynamic_count;
 }
 
-static void copy_builtin(uint8_t id, Word __xdata *word) {
+static void copy_builtin(uint8_t id, Word BUFFER_SPACE *word) {
   const uint8_t __code *source = (const uint8_t __code *)&builtin_words[id];
-  uint8_t __xdata *target = (uint8_t __xdata *)word;
+  uint8_t BUFFER_SPACE *target = (uint8_t BUFFER_SPACE *)word;
   uint8_t index;
 
   for (index = 0; index < sizeof(Word); ++index) {
@@ -206,7 +206,7 @@ static void copy_builtin(uint8_t id, Word __xdata *word) {
   }
 }
 
-static bool read_word(uint8_t id, Word __xdata *word) {
+static bool read_word(uint8_t id, Word BUFFER_SPACE *word) {
   if (id < BUILTIN_COUNT) {
     copy_builtin(id, word);
     return true;
@@ -222,7 +222,7 @@ static bool read_word(uint8_t id, Word __xdata *word) {
 #endif
 }
 
-static uint8_t nth_id(const uint8_t __xdata *bitmap, uint8_t position) {
+static uint8_t nth_id(const uint8_t BUFFER_SPACE *bitmap, uint8_t position) {
   uint8_t id;
 
   for (id = 0; id < VOCAB_CAPACITY; ++id) {
@@ -261,7 +261,7 @@ void quiz_restart(void) {
   }
 }
 
-bool quiz_read(uint8_t position, Word __xdata *word) {
+bool quiz_read(uint8_t position, Word BUFFER_SPACE *word) {
   return position < total && read_word(nth_id(selection, position), word);
 }
 
@@ -336,7 +336,7 @@ bool errors_start(void) {
   return error_total != 0;
 }
 
-bool errors_read(uint8_t ordinal, Word __xdata *word) {
+bool errors_read(uint8_t ordinal, Word BUFFER_SPACE *word) {
   if (ordinal >= error_total) {
     return false;
   }

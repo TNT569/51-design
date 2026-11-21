@@ -6,6 +6,7 @@
 #include "error_log.h"
 #include "key.h"
 #include "lcd12864.h"
+#include "memspace.h"
 #include "timer.h"
 #include "ui_text.h"
 #include "vocab.h"
@@ -43,7 +44,7 @@ static __idata uint8_t row_length;
 static __idata bool overlay_active;
 static __idata uint16_t overlay_deadline;
 
-static __xdata char row_text[DISPLAY_COLS + 1u];
+static BUFFER_SPACE char row_text[DISPLAY_COLS + 1u];
 
 #ifndef WORD_TESTER_SIMULATOR
 static __idata uint8_t last_import_state;
@@ -62,6 +63,15 @@ static void row_add_digit(uint8_t value) {
     row_text[row_length++] = (char)('0' + (value % 10u));
     row_text[row_length] = '\0';
   }
+}
+
+/* Word fields live in BUFFER_SPACE (XRAM on STC, idata on AT89C52), so they are
+ * copied with direct addressing instead of a generic pointer. */
+static void row_add_word(const char BUFFER_SPACE *text) {
+  while (*text && row_length < DISPLAY_COLS) {
+    row_text[row_length++] = *text++;
+  }
+  row_text[row_length] = '\0';
 }
 
 static void row_add(const char *text) {
@@ -94,7 +104,7 @@ static void row_add_number(uint8_t value, uint8_t digits) {
 }
 
 static void row_show(uint8_t line) {
-  display_row_bytes(line, (const uint8_t __xdata *)row_text, row_length);
+  display_row_bytes(line, (const uint8_t BUFFER_SPACE *)row_text, row_length);
 }
 
 static void meaning_row(void) {
@@ -103,7 +113,7 @@ static void meaning_row(void) {
   while (index < DISPLAY_COLS && vocab_word.meaning[index]) {
     ++index;
   }
-  display_row_bytes(2, (const uint8_t __xdata *)vocab_word.meaning, index);
+  display_row_bytes(2, (const uint8_t BUFFER_SPACE *)vocab_word.meaning, index);
 }
 
 /* ------------------------------------------------------------------- screens */
@@ -159,19 +169,19 @@ static void draw_word(void) {
   row_add("]");
   if (revealed) {
     row_add(" ");
-    row_add(vocab_word.part);
+    row_add_word(vocab_word.part);
   } else if (!list_errors) {
     row_add(UI_TAG_DAILY);
   }
   row_show(0);
 
   row_begin();
-  row_add(vocab_word.spelling);
+  row_add_word(vocab_word.spelling);
   row_show(1);
 
   if (!revealed) {
     row_begin();
-    row_add(vocab_word.part);
+    row_add_word(vocab_word.part);
     row_show(2);
     row_begin();
     row_add(UI_HINT_MEANING);
