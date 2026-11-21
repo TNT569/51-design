@@ -19,6 +19,11 @@
 #define KEY_BIT_CANCEL 3u
 #define KEY_COUNT 4u
 
+/* STC89C5xRC auxiliary RAM select (SFR 0x8E): bit1 EXTRAM = 1 routes MOVX to an
+ * external bus. Clearing it keeps MOVX inside the chip's 256-byte AUXRAM.
+ * Parts without this SFR simply ignore the write. */
+__sfr __at(0x8e) AUXR;
+
 /* ST7920 text mode: 16 DDRAM bytes per row, 4 rows. */
 #define DISPLAY_ROWS 4u
 #define DISPLAY_COLS 16u

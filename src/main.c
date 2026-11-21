@@ -482,6 +482,10 @@ static void handle_key(KeyEvent event) {
 void main(void) {
   KeyEvent event;
 
+  /* Every row buffer lives in XRAM; make sure MOVX hits the chip's internal
+   * AUXRAM and not an absent external bus. */
+  AUXR &= (uint8_t)~0x02u;
+
   key_init();
   timer_init();
   lcd_init();
