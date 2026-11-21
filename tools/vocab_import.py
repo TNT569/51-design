@@ -48,11 +48,11 @@ def build_frames(rows):
 
 
 def encode_word(spelling, part, meaning):
-    """42-byte fixed Word record: spelling[17], part[4], meaning[21]."""
+    """34-byte fixed Word record: spelling[17], part[4], meaning[13]."""
     data = spelling.encode("ascii").ljust(17, b"\0")
     data += part.encode("ascii").ljust(4, b"\0")
-    data += meaning.ljust(17, b"\0")
-    assert len(data) == 38
+    data += meaning.ljust(13, b"\0")
+    assert len(data) == 34
     return data
 
 

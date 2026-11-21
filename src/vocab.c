@@ -11,6 +11,9 @@
 #define BITMAP_BYTES ((VOCAB_CAPACITY + 7u) / 8u)
 
 typedef char ErrorsFitBitmap[(VOCAB_CAPACITY <= ERROR_LOG_CAPACITY) ? 1 : -1];
+/* The shift-based slot maths below assumes these two sizes. */
+typedef char SlotSizeIs36[(VOCAB_SLOT_SIZE == 36u) ? 1 : -1];
+typedef char BankBytesIs1536[(VOCAB_BANK_BYTES == 1536u) ? 1 : -1];
 typedef char WordFitsSlot[(sizeof(Word) + EEPROM_RECORD_OVERHEAD <= VOCAB_SLOT_SIZE) ? 1 : -1];
 typedef char SlotsPerSectorFit[(VOCAB_SLOTS_PER_SECTOR * VOCAB_SLOT_SIZE
                                 <= VOCAB_SECTOR_BYTES) ? 1 : -1];
@@ -53,8 +56,8 @@ static uint16_t slot_address(uint8_t bank, uint8_t slot) {
     slot -= VOCAB_SLOTS_PER_SECTOR;
     address += VOCAB_SECTOR_BYTES;
   }
-  /* 40 = 32 + 8 */
-  return (uint16_t)(address + ((uint16_t)slot << 5) + ((uint16_t)slot << 3));
+  /* 36 = 32 + 4 */
+  return (uint16_t)(address + ((uint16_t)slot << 5) + ((uint16_t)slot << 2));
 }
 
 static bool read_slot(uint8_t bank, uint8_t slot, Word BUFFER_SPACE *word) {

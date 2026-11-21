@@ -25,7 +25,9 @@ typedef enum {
 
 #define MENU_ITEMS 4u
 
-#ifdef WORD_TESTER_SIMULATOR
+#ifdef WORD_TESTER_FAST_TIMING
+/* Only the s51 row-dump image uses short prompts, so the script runs quickly.
+ * The Proteus/AT89C52 image shows the real 1.0/1.5 s prompts. */
 #define FEEDBACK_TICKS 3u
 #define MESSAGE_TICKS 10u
 #define INPUT_LOCK_TICKS 1u

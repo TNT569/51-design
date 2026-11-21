@@ -10,7 +10,7 @@ OPT ?= --opt-code-size
 #   make sim      UI only: LCD stub (idata frame buffer), no EEPROM/UART     -> s51 row dump
 #   make simlcd   real LCD, no EEPROM/UART, NO XRAM (AT89C52 / simulator)    -> Proteus + ST7920
 ifeq ($(SIMULATOR),1)
-CPPFLAGS += -DWORD_TESTER_SIMULATOR -DWORD_TESTER_LCD_STUB
+CPPFLAGS += -DWORD_TESTER_SIMULATOR -DWORD_TESTER_LCD_STUB -DWORD_TESTER_FAST_TIMING
 SOURCES := $(filter-out src/eeprom_record.c src/iap_eeprom.c src/serial_vocab.c src/uart.c,$(SOURCES))
 endif
 ifeq ($(SIMLCD),1)

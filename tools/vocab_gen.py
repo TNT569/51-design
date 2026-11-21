@@ -11,7 +11,7 @@ import pathlib
 
 WORD_LEN = 16
 PART_LEN = 3
-MEANING_LEN = 16
+MEANING_LEN = 12
 
 
 def c_bytes(data):

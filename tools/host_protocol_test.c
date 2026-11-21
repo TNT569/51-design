@@ -67,7 +67,7 @@ static uint8_t send(uint8_t type, const uint8_t *payload, uint8_t length) {
 static void word_payload(uint8_t *out, uint8_t index, const char *spelling,
                          const char *part, const uint8_t *meaning,
                          uint8_t meaning_length) {
-  memset(out, 0, 40);
+  memset(out, 0, 36);
   out[0] = index;
   out[1] = 0;
   memcpy(out + 2, spelling, strlen(spelling));
@@ -98,18 +98,18 @@ int main(void) {
   vocab_init();
   serial_vocab_init();
   check(quiz_start(false), "built in words load");
-  check(quiz_total() == 8u, "8 built in words");
+  check(quiz_total() == 10u, "10 built in words");
   check(!has_word("alpha"), "alpha absent before import");
 
   check(send(BEGIN, begin, 2) == ACK, "BEGIN acknowledged");
   word_payload(payload, 0, "alpha", "n.", alpha, sizeof(alpha));
-  check(send(RECORD, payload, 40) == ACK, "first record acknowledged");
+  check(send(RECORD, payload, 36) == ACK, "first record acknowledged");
   word_payload(payload, 1, "beta", "n.", beta, sizeof(beta));
-  check(send(RECORD, payload, 40) == ACK, "second record acknowledged");
+  check(send(RECORD, payload, 36) == ACK, "second record acknowledged");
   check(send(END, NULL, 0) == ACK, "END committed");
 
   check(quiz_start(false), "quiz after import");
-  check(quiz_total() == 10u, "two imported words visible");
+  check(quiz_total() == 12u, "two imported words visible");
   check(has_word("alpha"), "alpha imported");
   check(has_word("beta"), "beta imported");
   check(serial_vocab_state() == IMPORT_DONE, "import state done");
@@ -152,11 +152,11 @@ int main(void) {
   begin[0] = 1;
   check(send(BEGIN, begin, 2) == ACK, "second BEGIN acknowledged");
   word_payload(payload, 0, "gamma", "n.", gamma, sizeof(gamma));
-  check(send(RECORD, payload, 40) == ACK, "staging record acknowledged");
+  check(send(RECORD, payload, 36) == ACK, "staging record acknowledged");
   check(send(ABORT, NULL, 0) == ACK, "ABORT acknowledged");
   vocab_init();
   check(quiz_start(false), "quiz after aborted import");
-  check(quiz_total() == 10u, "committed library survives ABORT");
+  check(quiz_total() == 12u, "committed library survives ABORT");
   check(!has_word("gamma"), "aborted staging bank is not active");
 
   /* Missing records are refused at END. */

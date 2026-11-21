@@ -9,8 +9,10 @@
 
 #define VOCAB_WORD_LEN 16
 #define VOCAB_PART_LEN 3
-/* One DDRAM row, no paging: 16 bytes is 8 Chinese characters. */
-#define VOCAB_MEANING_LEN 16
+/* Meaning is capped at 12 bytes (6 Chinese characters) to keep 34-byte words in
+ * 36-byte slots: that gives 14 slots per sector and room for 10 built-in words
+ * without growing flash. */
+#define VOCAB_MEANING_LEN 12
 
 typedef struct {
   char spelling[VOCAB_WORD_LEN + 1];
@@ -18,13 +20,14 @@ typedef struct {
   char meaning[VOCAB_MEANING_LEN + 1];
 } Word;
 
-/* 40-byte slots, 12 per 512-byte sector, three sectors per bank, 36 words per
- * bank. Records never straddle a sector. */
+/* 36-byte slots, 14 per 512-byte sector, three sectors per bank = 42 physical
+ * slots. The error bitmap (48 bits) is the real capacity limit, so only 38 are
+ * usable: 10 built-in + 38 imported = 48. Records never straddle a sector. */
 #define VOCAB_SECTOR_BYTES 512u
-#define VOCAB_SLOT_SIZE 40u
+#define VOCAB_SLOT_SIZE 36u
 #define VOCAB_SLOTS_PER_SECTOR (VOCAB_SECTOR_BYTES / VOCAB_SLOT_SIZE)
-#define VOCAB_SLOTS_PER_BANK 36u
-#define VOCAB_DATA_SLOTS VOCAB_SLOTS_PER_BANK
+#define VOCAB_SLOTS_PER_BANK 42u
+#define VOCAB_DATA_SLOTS 38u
 #define VOCAB_BANK_COUNT 2u
 #define VOCAB_BANK_SECTORS (VOCAB_SLOTS_PER_BANK / VOCAB_SLOTS_PER_SECTOR)
 #define VOCAB_BANK_BYTES (VOCAB_BANK_SECTORS * VOCAB_SECTOR_BYTES)
