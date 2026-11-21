@@ -4,7 +4,7 @@
 #define COMMITTED 0xa5u
 
 /* Layout: reservation, payload, little-endian CRC-16, commit marker. */
-static uint16_t record_crc(const uint8_t *payload, uint8_t length) {
+static uint16_t record_crc(const uint8_t __xdata *payload, uint8_t length) {
   uint16_t crc = 0xffffu;
   uint8_t i;
 
@@ -21,7 +21,7 @@ static uint16_t record_crc(const uint8_t *payload, uint8_t length) {
   return crc;
 }
 
-bool eeprom_record_load(uint16_t address, uint8_t *payload, uint8_t length) {
+bool eeprom_record_load(uint16_t address, uint8_t __xdata *payload, uint8_t length) {
   uint16_t tail = address + 1u + length;
   uint16_t crc;
   uint8_t i;
@@ -37,7 +37,7 @@ bool eeprom_record_load(uint16_t address, uint8_t *payload, uint8_t length) {
          eeprom_read(tail + 1u) == (uint8_t)(crc >> 8);
 }
 
-bool eeprom_record_save(uint16_t address, const uint8_t *payload, uint8_t length) {
+bool eeprom_record_save(uint16_t address, const uint8_t __xdata *payload, uint8_t length) {
   uint16_t tail = address + 1u + length;
   uint16_t crc = record_crc(payload, length);
   uint8_t i;

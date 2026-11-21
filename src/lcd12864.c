@@ -1,0 +1,130 @@
+#include "lcd12864.h"
+
+#include <stdint.h>
+
+#include "common.h"
+#include "timer.h"
+
+#ifdef WORD_TESTER_SIMULATOR
+
+/* The 8052 simulator has no ST7920 attached. Rows are captured here so that
+ * tools/check_sim_ui.py can dump them from the internal RAM and decode GB2312.
+ * The rest of the firmware drives exactly the same lcd_* API. */
+__idata uint8_t lcd_sim_screen[DISPLAY_ROWS][DISPLAY_COLS];
+static uint8_t sim_row;
+static uint8_t sim_column;
+
+#else
+
+/* One SCLK half period, roughly 4 machine cycles (~4.3 us at 11.0592 MHz). */
+#define LCD_BIT_DELAY()                                                        \
+  do {                                                                         \
+    __asm nop __endasm;                                                        \
+    __asm nop __endasm;                                                        \
+    __asm nop __endasm;                                                        \
+    __asm nop __endasm;                                                        \
+  } while (0)
+
+static void serial_bit(uint8_t value) {
+  LCD_SCLK = 0;
+  LCD_SID = value;
+  LCD_BIT_DELAY();
+  LCD_SCLK = 1;
+  LCD_BIT_DELAY();
+}
+
+/* ST7920 serial frame: 11111 | RW=0 | RS | 0 | D7..D4 | 0000 | D3..D0 | 0000.
+ * There is no busy flag in serial mode, so every byte carries a fixed wait. */
+static void send_byte(uint8_t is_data, uint8_t value) {
+  uint8_t i;
+
+  LCD_CS = 1;
+  for (i = 0; i < 5u; ++i) {
+    serial_bit(1);
+  }
+  serial_bit(0);
+  serial_bit(is_data ? 1u : 0u);
+  serial_bit(0);
+  for (i = 0; i < 4u; ++i) {
+    serial_bit((value >> (7u - i)) & 1u);
+  }
+  for (i = 0; i < 4u; ++i) {
+    serial_bit(0);
+  }
+  for (i = 0; i < 4u; ++i) {
+    serial_bit((value >> (3u - i)) & 1u);
+  }
+  for (i = 0; i < 4u; ++i) {
+    serial_bit(0);
+  }
+  LCD_CS = 0;
+  delay_us(72);
+}
+
+#endif
+
+void lcd_write_cmd(uint8_t command) {
+#ifdef WORD_TESTER_SIMULATOR
+  if (command == 0x01u) {
+    uint8_t row;
+    uint8_t column;
+    for (row = 0; row < DISPLAY_ROWS; ++row) {
+      for (column = 0; column < DISPLAY_COLS; ++column) {
+        lcd_sim_screen[row][column] = ' ';
+      }
+    }
+  }
+  sim_row = 0;
+  sim_column = 0;
+#else
+  send_byte(0, command);
+#endif
+}
+
+void lcd_write_data(uint8_t value) {
+#ifdef WORD_TESTER_SIMULATOR
+  if (sim_row < DISPLAY_ROWS && sim_column < DISPLAY_COLS) {
+    lcd_sim_screen[sim_row][sim_column++] = value;
+  }
+#else
+  send_byte(1, value);
+#endif
+}
+
+void lcd_set_line(uint8_t row) {
+#ifdef WORD_TESTER_SIMULATOR
+  sim_row = row;
+  sim_column = 0;
+#else
+  lcd_write_cmd((uint8_t)(0x80u | ((row & 3u) << 4)));
+#endif
+}
+
+void lcd_write_row(const uint8_t *bytes) {
+  uint8_t column;
+
+  for (column = 0; column < DISPLAY_COLS; ++column) {
+    lcd_write_data(bytes[column]);
+  }
+}
+
+void lcd_init(void) {
+#ifdef WORD_TESTER_SIMULATOR
+  lcd_write_cmd(0x01u);
+#else
+  LCD_CS = 0;
+  LCD_SCLK = 0;
+  delay_ms(40);
+
+  /* Wake up the controller: 8-bit basic instruction set, display on,
+   * one single clear, entry mode = cursor increments to the right. */
+  lcd_write_cmd(0x30);
+  delay_ms(2);
+  lcd_write_cmd(0x30);
+  delay_us(200);
+  lcd_write_cmd(0x0c);
+  lcd_write_cmd(0x01);
+  delay_ms(2);
+  lcd_write_cmd(0x06);
+#endif
+}
