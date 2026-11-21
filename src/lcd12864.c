@@ -5,6 +5,12 @@
 #include "common.h"
 #include "timer.h"
 
+/* ST7920 text DDRAM is not linear: line 3/4 start at 0x88/0x98, not 0xA0/0xB0
+ * (those are graphics-RAM rows). Writing 16 bytes from each start address stays
+ * inside the line. The simulator stub decodes these exact values, so a wrong
+ * table makes the UI regression test fail instead of silently drawing nothing. */
+static const __code uint8_t line_address[4] = {0x80u, 0x90u, 0x88u, 0x98u};
+
 #ifdef WORD_TESTER_LCD_STUB
 
 /* The 8052 simulator has no ST7920 attached. Rows are captured here so that
@@ -13,6 +19,7 @@
 __idata uint8_t lcd_sim_screen[DISPLAY_ROWS][DISPLAY_COLS];
 static uint8_t sim_row;
 static uint8_t sim_column;
+#define SIM_NO_LINE 0xffu
 
 #else
 
@@ -80,13 +87,27 @@ void lcd_write_cmd(uint8_t command) {
   if (command == 0x01u) {
     uint8_t row;
     uint8_t column;
+
     for (row = 0; row < DISPLAY_ROWS; ++row) {
       for (column = 0; column < DISPLAY_COLS; ++column) {
         lcd_sim_screen[row][column] = ' ';
       }
     }
+    sim_row = 0;
+  } else if (command == 0x80u) {
+    /* Hardcoded on purpose: the stub is the test oracle for line addressing and
+     * must not follow the driver's own table. */
+    sim_row = 0;
+  } else if (command == 0x90u) {
+    sim_row = 1;
+  } else if (command == 0x88u) {
+    sim_row = 2;
+  } else if (command == 0x98u) {
+    sim_row = 3;
+  } else {
+    /* Not a line address: like the controller, ignore the following writes. */
+    sim_row = SIM_NO_LINE;
   }
-  sim_row = 0;
   sim_column = 0;
 #else
   send_byte(0, command);
@@ -95,8 +116,11 @@ void lcd_write_cmd(uint8_t command) {
 
 void lcd_write_data(uint8_t value) {
 #ifdef WORD_TESTER_LCD_STUB
-  if (sim_row < DISPLAY_ROWS && sim_column < DISPLAY_COLS) {
-    lcd_sim_screen[sim_row][sim_column++] = value;
+  if (sim_row < DISPLAY_ROWS) {
+    if (sim_column < DISPLAY_COLS) {
+      lcd_sim_screen[sim_row][sim_column] = value;
+    }
+    ++sim_column;
   }
 #else
   send_byte(1, value);
@@ -105,10 +129,9 @@ void lcd_write_data(uint8_t value) {
 
 void lcd_set_line(uint8_t row) {
 #ifdef WORD_TESTER_LCD_STUB
-  sim_row = row;
-  sim_column = 0;
+  lcd_write_cmd(line_address[row & 3u]);
 #else
-  lcd_write_cmd((uint8_t)(0x80u | ((row & 3u) << 4)));
+  lcd_write_cmd(line_address[row & 3u]);
 #endif
 }
 
