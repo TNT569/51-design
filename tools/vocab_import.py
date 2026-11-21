@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Upload data/vocab.csv to the word tester over the UART import protocol.
 
-Frame: A5 | TYPE | LEN | PAYLOAD | CRC16(CCITT, over TYPE..PAYLOAD), low byte
-first. The device answers 0x06 (ACK) or 0x15 + reason byte. Every frame is
-acknowledged before the next one is sent (the MCU blocks on IAP inside a
-critical section, so pipelining would overrun its UART).
+Frame: A5 | TYPE | LEN | PAYLOAD. The device answers 0x06 (ACK) or 0x15 + a
+reason byte. Every frame is acknowledged before the next one is sent (the MCU
+blocks on IAP inside a critical section, so pipelining would overrun its UART).
+There is no checksum: frames are short and the PC tool is the only writer.
 
 Examples:
     python3 tools/vocab_import.py --port COM3 data/vocab.csv
@@ -20,11 +20,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import vocab_gen  # noqa: E402  (shares the CSV validation rules)
 
 FRAME_START = 0xA5
-HELLO, BEGIN, RECORD, END, ABORT = 0x01, 0x02, 0x03, 0x04, 0x05
+BEGIN, RECORD, END, ABORT = 0x02, 0x03, 0x04, 0x05
 ACK, NAK = 0x06, 0x15
 REASONS = {
     b"F": "format error",
-    b"C": "crc error",
     b"N": "not enough room",
     b"S": "save failed",
     b"T": "sequence error",
@@ -32,18 +31,8 @@ REASONS = {
 }
 
 
-def crc16(data, crc=0xFFFF):
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
-    return crc
-
-
 def frame(kind, payload=b""):
-    body = bytes([kind, len(payload)]) + payload
-    crc = crc16(body)
-    return bytes([FRAME_START]) + body + bytes([crc & 0xFF, crc >> 8])
+    return bytes([FRAME_START, kind, len(payload)]) + payload
 
 
 def record_payload(index, word):
@@ -51,7 +40,7 @@ def record_payload(index, word):
 
 
 def build_frames(rows):
-    frames = [frame(HELLO), frame(BEGIN, bytes([len(rows), 0]))]
+    frames = [frame(BEGIN, bytes([len(rows), 0]))]
     for index, word in enumerate(rows):
         frames.append(frame(RECORD, record_payload(index, word)))
     frames.append(frame(END))
@@ -62,8 +51,8 @@ def encode_word(spelling, part, meaning):
     """42-byte fixed Word record: spelling[17], part[4], meaning[21]."""
     data = spelling.encode("ascii").ljust(17, b"\0")
     data += part.encode("ascii").ljust(4, b"\0")
-    data += meaning.ljust(21, b"\0")
-    assert len(data) == 42
+    data += meaning.ljust(17, b"\0")
+    assert len(data) == 38
     return data
 
 
@@ -130,7 +119,7 @@ def main():
     args = parser.parse_args()
 
     rows = vocab_gen.load_rows(args.csv)
-    words = [encode_word(spelling, part, meaning) for spelling, part, meaning, _ in rows]
+    words = [encode_word(spelling, part, meaning) for spelling, part, meaning in rows]
     frames = build_frames(words)
     print(f"{len(words)} words, {sum(map(len, frames))} bytes in {len(frames)} frames")
 

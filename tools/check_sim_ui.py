@@ -87,51 +87,41 @@ def run(screen):
 
 
 def main():
-    menu = [" >1.每日背词".strip(), " 2.重点错词(00)", " 3.热词库导入",
-            " 4.清空/设置"]
+    menu0 = [">1.每日背词", " 2.重点错词(00)", " 3.热词库导入", " 4.清空/设置"]
     screen = Screen(symbol_address())
-    screen.rows(*menu)
+    screen.rows(*menu0)
 
-    # Daily round: word 1 has a two page meaning.
-    screen.press(KEY_OK, ["[001/012]普通", "abandon", "v.", "[按OK看释义]"])
-    screen.press(KEY_DOWN, ["[002/012]普通", "accurate", "a.", "[按OK看释义]"])
-    screen.press(KEY_UP, ["[001/012]普通", "abandon", "v.", "[按OK看释义]"])
-    screen.press(KEY_OK, ["[001/012] v.", "abandon", "放弃,遗弃,抛弃,",
-                          "1/2 X记错 V掌握"])
-    screen.press(KEY_DOWN, ["[001/012] v.", "abandon", "舍弃",
-                            "2/2 X记错 V掌握"])
-    screen.press(KEY_UP, ["[001/012] v.", "abandon", "放弃,遗弃,抛弃,",
-                          "1/2 X记错 V掌握"])
-    # Judge the first word as known: next ungraded word follows after 300 ms.
-    screen.press(KEY_OK, ["[002/012]普通", "accurate", "a.", "[按OK看释义]"])
-    # Second word answered wrong, so the error book gets one entry.
-    screen.press(KEY_OK, ["[002/012] a.", "accurate", "准确的,精确的",
+    # Demo round: word 1 is revealed, judged known, then word 2 is judged wrong.
+    screen.press(KEY_OK, ["[001/008]普通", "abandon", "v.", "[按OK看释义]"])
+    screen.press(KEY_OK, ["[001/008] v.", "abandon", "放弃,遗弃,抛弃",
                           "X记错 V掌握"])
-    screen.press(KEY_CANCEL, ["[003/012]普通", "benefit", "n.", "[按OK看释义]"])
-    # Leave to the menu: the error counter must show one wrong word.
-    screen.press(KEY_CANCEL, [" >1.每日背词".strip(), " 2.重点错词(01)",
+    screen.press(KEY_OK, ["[002/008]普通", "accurate", "a.", "[按OK看释义]"])
+    screen.press(KEY_DOWN, ["[003/008]普通", "benefit", "n.", "[按OK看释义]"])
+    screen.press(KEY_UP, ["[002/008]普通", "accurate", "a.", "[按OK看释义]"])
+    screen.press(KEY_OK, ["[002/008] a.", "accurate", "准确的,精确的",
+                          "X记错 V掌握"])
+    screen.press(KEY_CANCEL, ["[003/008]普通", "benefit", "n.", "[按OK看释义]"])
+
+    # Back to the menu: exactly one word is in the error book.
+    screen.press(KEY_CANCEL, [">1.每日背词", " 2.重点错词(01)",
                               " 3.热词库导入", " 4.清空/设置"])
-    # Error book: enter, remove the only word, menu counter returns to 00.
     screen.press(KEY_DOWN, [" 1.每日背词", ">2.重点错词(01)", " 3.热词库导入",
                             " 4.清空/设置"])
     screen.press(KEY_OK, ["[错词01/01]", "accurate", "a.", "[按OK看释义]"])
-    screen.press(KEY_OK, ["[错词01/01]", "accurate", "准确的,精确的",
+    screen.press(KEY_OK, ["[错词01/01] a.", "accurate", "准确的,精确的",
                           "X保留 V消灭"])
+    # Removing the last wrong word returns to the menu with an empty book.
     screen.press(KEY_OK, [" 1.每日背词", ">2.重点错词(00)", " 3.热词库导入",
                           " 4.清空/设置"])
 
-    # Back to the daily round: it resumes at the saved word, so the two words
-    # graded before are counted as done and only the rest is asked again.
+    # SUMMARY is a hard requirement: grade the whole round and check the page.
     screen.press(KEY_UP, [">1.每日背词", " 2.重点错词(00)", " 3.热词库导入",
                           " 4.清空/设置"])
-    screen.press(KEY_OK, ["[003/012]普通", "benefit", "n.", "[按OK看释义]"])
-
-    # Finish the round: OK/OK for every remaining word until the result page.
-    remaining = 10
-    for _ in range(remaining):
+    screen.press(KEY_OK, ["[001/008]普通", "abandon", "v.", "[按OK看释义]"])
+    for _ in range(8):
         screen.press(KEY_OK)  # reveal
         screen.press(KEY_OK)  # mark known
-    screen.rows("已答:12 掌握:12", "正确率:100%", "", "OK:重测 X:菜单")
+    screen.rows("已答:08 掌握:08", "正确率:100%", "", "OK:重测 X:菜单")
 
     actual = run(screen)
     if actual != screen.expected:

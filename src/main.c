@@ -6,7 +6,6 @@
 #include "error_log.h"
 #include "key.h"
 #include "lcd12864.h"
-#include "settings.h"
 #include "timer.h"
 #include "ui_text.h"
 #include "vocab.h"
@@ -18,18 +17,12 @@
 
 typedef enum {
   SCREEN_MENU,
-  SCREEN_STUDY_A,
-  SCREEN_STUDY_B,
-  SCREEN_ERR_A,
-  SCREEN_ERR_B,
-  SCREEN_RESULT,
+  SCREEN_WORD,
   SCREEN_IMPORT,
-  SCREEN_MESSAGE
+  SCREEN_SUMMARY
 } Screen;
 
 #define MENU_ITEMS 4u
-#define MODE_DAILY 0u
-#define MODE_ERRORS 1u
 
 #ifdef WORD_TESTER_SIMULATOR
 #define FEEDBACK_TICKS 3u
@@ -38,28 +31,19 @@ typedef enum {
 #define FEEDBACK_TICKS 30u  /* 300 ms judge prompt */
 #define MESSAGE_TICKS 100u  /* 1 s information prompt */
 #endif
-#define SETTINGS_DELAY 20u  /* at most one state write per 200 ms */
 
 static __idata Screen screen;
-static __idata Screen message_next;
-static const char __code *message_text;
-static __idata uint16_t message_deadline;
-
-static __idata Settings settings;
-static __idata bool settings_dirty;
-static __idata uint16_t settings_deadline;
-
 static __idata bool list_errors;
+static __idata bool revealed;
 static __idata uint8_t position;
-static __idata uint8_t page;
-static __idata uint8_t page_count;
-static __idata uint8_t page_length;
+static __idata uint8_t menu;
 static __idata uint8_t list_total;
-
-#define current_word vocab_word
-static __xdata char row_text[DISPLAY_COLS + 1u];
-static __xdata char page_text[DISPLAY_COLS + 1u];
 static __idata uint8_t row_length;
+
+static __idata bool overlay_active;
+static __idata uint16_t overlay_deadline;
+
+static __xdata char row_text[DISPLAY_COLS + 1u];
 
 #ifndef WORD_TESTER_SIMULATOR
 static __idata uint8_t last_import_state;
@@ -81,116 +65,50 @@ static void row_add_digit(uint8_t value) {
 }
 
 static void row_add(const char *text) {
-  while (*text) {
-    uint8_t wide = ((uint8_t)text[0] >= 0x80u && (uint8_t)text[1] >= 0x80u) ? 1u : 0u;
-    uint8_t size = wide ? 2u : 1u;
-
-    if ((uint8_t)(row_length + size) > DISPLAY_COLS) {
-      break;
-    }
+  while (*text && row_length < DISPLAY_COLS) {
     row_text[row_length++] = *text++;
-    if (wide) {
-      row_text[row_length++] = *text++;
-    }
-    row_text[row_length] = '\0';
   }
+  row_text[row_length] = '\0';
 }
 
+/* Repeated subtraction instead of 16-bit divide/modulo: saves both library
+ * routines and a couple of hundred bytes of code. */
 static void row_add_number(uint8_t value, uint8_t digits) {
   if (digits >= 3u) {
-    row_add_digit(value / 100u);
+    uint8_t hundreds = 0;
+    while (value >= 100u) {
+      value = (uint8_t)(value - 100u);
+      ++hundreds;
+    }
+    row_add_digit(hundreds);
   }
   if (digits >= 2u) {
-    row_add_digit((value / 10u) % 10u);
+    uint8_t tens = 0;
+    while (value >= 10u) {
+      value = (uint8_t)(value - 10u);
+      ++tens;
+    }
+    row_add_digit(tens);
   }
-  row_add_digit(value % 10u);
-}
-
-static void row_add_page_marker(void) {
-  if (page_count > 1u) {
-    row_add_digit((uint8_t)(page + 1u));
-    row_add("/");
-    row_add_digit(page_count);
-    row_add(" ");
-  }
+  row_add_digit(value);
 }
 
 static void row_show(uint8_t line) {
-  display_row_bytes(line, (const uint8_t *)row_text, row_length);
+  display_row_bytes(line, (const uint8_t __xdata *)row_text, row_length);
 }
 
-/* ------------------------------------------------------------ meaning pages */
-
-/* Byte length of the character starting at a GB2312 string byte. */
-static uint8_t ram_char_bytes(const char __xdata *text) {
-  uint8_t lead = (uint8_t)text[0];
-  uint8_t trail = (uint8_t)text[1];
-
-  if (lead < 0x80u) {
-    return 1u;
-  }
-  return (lead >= 0xa1u && lead <= 0xf7u && trail >= 0xa1u && trail <= 0xfeu) ? 2u : 1u;
-}
-
-/* Copy one page of the current meaning into page_text (16 DDRAM bytes max) and
- * report the page count. Pages never split a wide character. */
-static void meaning_page(uint8_t wanted) {
+static void meaning_row(void) {
   uint8_t index = 0;
-  uint8_t used = 0;
-  uint8_t current = 0;
-  uint8_t total = 1;
 
-  page_length = 0;
-  while (current_word.meaning[index]) {
-    uint8_t size = ram_char_bytes(&current_word.meaning[index]);
-
-    if ((uint8_t)(used + size) > DISPLAY_COLS) {
-      ++total;
-      used = 0;
-      ++current;
-    }
-    if (current == wanted && current < 3u) {
-      uint8_t value = (uint8_t)current_word.meaning[index];
-
-      if (size == 2u) {
-        page_text[page_length++] = (char)value;
-        page_text[page_length++] = current_word.meaning[index + 1u];
-      } else {
-        page_text[page_length++] = (char)(value < 0x20u ? ' ' : value);
-      }
-    }
-    used += size;
-    index += size;
+  while (index < DISPLAY_COLS && vocab_word.meaning[index]) {
+    ++index;
   }
-  page_text[page_length] = '\0';
-  page_count = total;
-  if (page >= page_count) {
-    page = 0;
-    page_length = 0;
-  }
+  display_row_bytes(2, (const uint8_t __xdata *)vocab_word.meaning, index);
 }
 
 /* ------------------------------------------------------------------- screens */
 
-static bool load_current(void) {
-  bool loaded;
-
-  if (list_errors) {
-    list_total = errors_count();
-    loaded = errors_read(position, &current_word);
-  } else {
-    list_total = quiz_total();
-    loaded = quiz_read(position, &current_word);
-  }
-  if (!loaded) {
-    return false;
-  }
-  meaning_page(page);
-  return true;
-}
-
 static void draw_menu(void) {
-  uint8_t menu = SETTINGS_MENU(settings);
   uint8_t item;
 
   for (item = 0; item < MENU_ITEMS; ++item) {
@@ -211,86 +129,64 @@ static void draw_menu(void) {
   }
 }
 
-static void draw_progress_header(void) {
+static bool load_current(void) {
+  if (list_errors) {
+    list_total = errors_count();
+    return errors_read(position, &vocab_word);
+  }
+  list_total = quiz_total();
+  return quiz_read(position, &vocab_word);
+}
+
+static void draw_word(void) {
+  if (!load_current()) {
+    screen = SCREEN_MENU;
+    draw_menu();
+    return;
+  }
   row_begin();
   row_add("[");
-  row_add_number((uint8_t)(position + 1u), 3u);
-  row_add("/");
-  row_add_number(list_total, 3u);
+  if (list_errors) {
+    row_add(UI_TAG_ERROR);
+    row_add_number((uint8_t)(position + 1u), 2u);
+    row_add("/");
+    row_add_number(list_total, 2u);
+  } else {
+    row_add_number((uint8_t)(position + 1u), 3u);
+    row_add("/");
+    row_add_number(list_total, 3u);
+  }
   row_add("]");
-  row_add(list_errors ? UI_TAG_ERROR : UI_TAG_DAILY);
+  if (revealed) {
+    row_add(" ");
+    row_add(vocab_word.part);
+  } else if (!list_errors) {
+    row_add(UI_TAG_DAILY);
+  }
   row_show(0);
-}
 
-static void draw_error_header(void) {
   row_begin();
-  row_add("[");
-  row_add(UI_TAG_ERROR);
-  row_add_number((uint8_t)(position + 1u), 2u);
-  row_add("/");
-  row_add_number(list_total, 2u);
-  row_add("]");
-  row_show(0);
-}
-
-static void draw_study_a(void) {
-  draw_progress_header();
-  row_begin();
-  row_add(current_word.spelling);
+  row_add(vocab_word.spelling);
   row_show(1);
-  row_begin();
-  row_add(current_word.part);
-  row_show(2);
-  row_begin();
-  row_add(UI_HINT_MEANING);
-  row_show(3);
+
+  if (!revealed) {
+    row_begin();
+    row_add(vocab_word.part);
+    row_show(2);
+    row_begin();
+    row_add(UI_HINT_MEANING);
+    row_show(3);
+  } else {
+    meaning_row();
+    row_begin();
+    row_add(list_errors ? UI_HINT_ERRBOOK : UI_HINT_JUDGE);
+    row_show(3);
+  }
 }
 
-static void draw_study_b(void) {
-  row_begin();
-  row_add("[");
-  row_add_number((uint8_t)(position + 1u), 3u);
-  row_add("/");
-  row_add_number(list_total, 3u);
-  row_add("] ");
-  row_add(current_word.part);
-  row_show(0);
-  row_begin();
-  row_add(current_word.spelling);
-  row_show(1);
-  display_row_bytes(2, (const uint8_t *)page_text, page_length);
-  row_begin();
-  row_add_page_marker();
-  row_add(UI_HINT_JUDGE);
-  row_show(3);
-}
+static void draw_summary(void) {
+  uint8_t accurate;
 
-static void draw_error_a(void) {
-  draw_error_header();
-  row_begin();
-  row_add(current_word.spelling);
-  row_show(1);
-  row_begin();
-  row_add(current_word.part);
-  row_show(2);
-  row_begin();
-  row_add(UI_HINT_MEANING);
-  row_show(3);
-}
-
-static void draw_error_b(void) {
-  draw_error_header();
-  row_begin();
-  row_add(current_word.spelling);
-  row_show(1);
-  display_row_bytes(2, (const uint8_t *)page_text, page_length);
-  row_begin();
-  row_add_page_marker();
-  row_add(UI_HINT_ERRBOOK);
-  row_show(3);
-}
-
-static void draw_result(void) {
   row_begin();
   row_add(UI_RESULT_ANSWERED);
   row_add_number(quiz_answered(), 2u);
@@ -299,18 +195,20 @@ static void draw_result(void) {
   row_add_number(quiz_known(), 2u);
   row_show(0);
 
+  accurate = quiz_accuracy();
   row_begin();
   row_add(UI_RESULT_RATE);
-  if (quiz_accuracy() >= 100u) {
+  if (accurate >= 100u) {
     row_add("100");
   } else {
-    row_add_number(quiz_accuracy(), 2u);
+    row_add_number(accurate, 2u);
   }
   row_add("%");
   row_show(1);
 
   row_begin();
   row_show(2);
+
   row_begin();
   row_add(UI_HINT_RESULT);
   row_show(3);
@@ -356,130 +254,49 @@ static void draw_screen(void) {
   case SCREEN_MENU:
     draw_menu();
     break;
-  case SCREEN_STUDY_A:
-    draw_study_a();
+  case SCREEN_WORD:
+    draw_word();
     break;
-  case SCREEN_STUDY_B:
-    draw_study_b();
-    break;
-  case SCREEN_ERR_A:
-    draw_error_a();
-    break;
-  case SCREEN_ERR_B:
-    draw_error_b();
-    break;
-  case SCREEN_RESULT:
-    draw_result();
+  case SCREEN_SUMMARY:
+    draw_summary();
     break;
 #ifndef WORD_TESTER_SIMULATOR
   case SCREEN_IMPORT:
     draw_import();
     break;
 #endif
-  case SCREEN_MESSAGE:
   default:
-    row_begin();
-    row_add(message_text);
-    row_show(3);
     break;
   }
 }
 
-/* -------------------------------------------------------------------- state */
-
-static void mark_settings(void) {
-  settings.menu_mode = SETTINGS_ENTRY(SETTINGS_MENU(settings),
-                                      list_errors ? MODE_ERRORS : MODE_DAILY);
-  settings.word_index = list_errors ? 0u : position;
-  settings.correct = list_errors ? 0u : quiz_known();
-  settings.page = page;
-  settings_dirty = true;
-  settings_deadline = (uint16_t)(timer_ticks() + SETTINGS_DELAY);
-}
-
-static void mark_menu(uint8_t menu) {
-  settings.menu_mode = SETTINGS_ENTRY(menu, SETTINGS_MODE(settings));
-  settings_dirty = true;
-  settings_deadline = (uint16_t)(timer_ticks() + SETTINGS_DELAY);
-}
-
-static void flush_settings(void) {
-  if (!settings_dirty) {
-    return;
-  }
-  if ((int16_t)(timer_ticks() - settings_deadline) < 0) {
-    return;
-  }
-  if (settings_save(&settings)) {
-    settings_dirty = false;
-  } else {
-    settings_deadline = (uint16_t)(timer_ticks() + 50u);
-  }
-}
-
-static void show_message(const char __code *text, uint16_t ticks, Screen next) {
-  message_text = text;
-  message_next = next;
-  message_deadline = (uint16_t)(timer_ticks() + ticks);
-  screen = SCREEN_MESSAGE;
-  /* Only row 3 changes, so the word above stays visible without flicker. */
+static void show_overlay(const char __code *text, uint16_t ticks) {
+  /* Draw the underlying screen first, then put the prompt on row 3 only: the
+   * word above stays visible and only one row is rewritten. */
+  draw_screen();
   row_begin();
   row_add(text);
   row_show(3);
+  overlay_active = true;
+  overlay_deadline = (uint16_t)(timer_ticks() + ticks);
 }
 
-static void message_expired(void) {
-  screen = message_next;
-  if (screen == SCREEN_STUDY_A || screen == SCREEN_STUDY_B
-      || screen == SCREEN_ERR_A || screen == SCREEN_ERR_B) {
-    if (!load_current()) {
-      screen = SCREEN_MENU;
+/* --------------------------------------------------------------------- flow */
+
+static void start_round(bool errors_only) {
+  list_errors = errors_only;
+  if (errors_only) {
+    if (!errors_start()) {
+      show_overlay(UI_MSG_EMPTY, MESSAGE_TICKS);
+      return;
     }
-  }
-  draw_screen();
-}
-
-static void to_menu(void) {
-  mark_settings();
-  screen = SCREEN_MENU;
-  draw_screen();
-}
-
-static void start_daily(void) {
-  list_errors = false;
-  if (!quiz_start(false)) {
-    show_message(UI_MSG_EMPTY, MESSAGE_TICKS, SCREEN_MENU);
-    return;
-  }
-  if (SETTINGS_MODE(settings) == MODE_DAILY && settings.word_index < quiz_total()) {
-    quiz_skip_to(settings.word_index);
-    position = settings.word_index;
-  } else {
-    quiz_restart();
-    position = 0;
-  }
-  page = 0;
-  if (!load_current()) {
-    show_message(UI_MSG_EMPTY, MESSAGE_TICKS, SCREEN_MENU);
-    return;
-  }
-  screen = SCREEN_STUDY_A;
-  draw_screen();
-}
-
-static void start_errors(void) {
-  list_errors = true;
-  if (!errors_start()) {
-    show_message(UI_MSG_EMPTY, MESSAGE_TICKS, SCREEN_MENU);
+  } else if (!quiz_start(false)) {
+    show_overlay(UI_MSG_EMPTY, MESSAGE_TICKS);
     return;
   }
   position = 0;
-  page = 0;
-  if (!load_current()) {
-    show_message(UI_MSG_EMPTY, MESSAGE_TICKS, SCREEN_MENU);
-    return;
-  }
-  screen = SCREEN_ERR_A;
+  revealed = false;
+  screen = SCREEN_WORD;
   draw_screen();
 }
 
@@ -492,82 +309,67 @@ static void move_word(int8_t step) {
   if (step < 0) {
     position = (uint8_t)(position == 0u ? count - 1u : position - 1u);
   } else {
-    position = (uint8_t)((position + 1u) % count);
+    ++position;
+    if (position >= count) {
+      position = 0;
+    }
   }
-  page = 0;
-  mark_settings();
-  load_current();
   draw_screen();
 }
 
-static void turn_page(int8_t step) {
-  if (page_count <= 1u) {
-    return;
-  }
-  if (step < 0) {
-    page = (uint8_t)(page == 0u ? page_count - 1u : page - 1u);
-  } else {
-    page = (uint8_t)((page + 1u) % page_count);
-  }
-  mark_settings();
-  meaning_page(page);
-  draw_screen();
-}
-
-static void study_judge(bool known) {
+static void judge(bool known) {
   uint8_t next;
 
   if (!quiz_answer_at(position, known)) {
-    show_message(UI_MSG_SAVE_FAIL, MESSAGE_TICKS, screen);
+    show_overlay(UI_MSG_SAVE_FAIL, MESSAGE_TICKS);
     return;
   }
   next = quiz_next_position();
-  mark_settings();
   if (next >= quiz_total()) {
-    screen = SCREEN_RESULT;
-    page = 0;
+    screen = SCREEN_SUMMARY;
     draw_screen();
     return;
   }
   position = next;
-  page = 0;
-  show_message(known ? UI_MSG_KNOWN : UI_MSG_MISSED, FEEDBACK_TICKS, SCREEN_STUDY_A);
+  revealed = false;
+  show_overlay(known ? UI_MSG_KNOWN : UI_MSG_MISSED, FEEDBACK_TICKS);
 }
 
 static void error_judge(bool remove) {
   if (remove) {
     if (!errors_remove(position)) {
-      show_message(UI_MSG_SAVE_FAIL, MESSAGE_TICKS, screen);
+      show_overlay(UI_MSG_SAVE_FAIL, MESSAGE_TICKS);
       return;
     }
-    list_total = errors_count();
-    if (list_total == 0u) {
-      show_message(UI_MSG_CLEARED, MESSAGE_TICKS, SCREEN_MENU);
+    if (errors_count() == 0u) {
+      screen = SCREEN_MENU;
+      show_overlay(UI_MSG_CLEARED, MESSAGE_TICKS);
       return;
     }
-    if (position >= list_total) {
+    if (position >= errors_count()) {
       position = 0;
     }
-    page = 0;
-    show_message(UI_MSG_REMOVED, FEEDBACK_TICKS, SCREEN_ERR_A);
+    show_overlay(UI_MSG_REMOVED, FEEDBACK_TICKS);
     return;
   }
-  list_total = errors_count();
-  if (list_total == 0u) {
-    show_message(UI_MSG_EMPTY, MESSAGE_TICKS, SCREEN_MENU);
+  if (errors_count() == 0u) {
+    screen = SCREEN_MENU;
+    show_overlay(UI_MSG_EMPTY, MESSAGE_TICKS);
     return;
   }
-  position = (uint8_t)((position + 1u) % list_total);
-  page = 0;
-  show_message(UI_MSG_KEPT, FEEDBACK_TICKS, SCREEN_ERR_A);
+  ++position;
+  if (position >= errors_count()) {
+    position = 0;
+  }
+  show_overlay(UI_MSG_KEPT, FEEDBACK_TICKS);
 }
 
 static void clear_error_book(void) {
   if (!errors_clear()) {
-    show_message(UI_MSG_SAVE_FAIL, MESSAGE_TICKS, SCREEN_MENU);
+    show_overlay(UI_MSG_SAVE_FAIL, MESSAGE_TICKS);
     return;
   }
-  show_message(UI_MSG_CLEARED, MESSAGE_TICKS, SCREEN_MENU);
+  show_overlay(UI_MSG_CLEARED, MESSAGE_TICKS);
 }
 
 #ifndef WORD_TESTER_SIMULATOR
@@ -597,101 +399,78 @@ static void poll_import(void) {
 /* --------------------------------------------------------------- key router */
 
 static void handle_key(KeyEvent event) {
-  if (event == KEY_NONE || screen == SCREEN_MESSAGE) {
+  if (event == KEY_NONE || overlay_active) {
     return;
   }
 
   switch (screen) {
-  case SCREEN_MENU: {
-    uint8_t menu = SETTINGS_MENU(settings);
-
+  case SCREEN_MENU:
     if (event == KEY_UP || event == KEY_DOWN) {
       menu = (uint8_t)(event == KEY_UP ? (menu + MENU_ITEMS - 1u) % MENU_ITEMS
                                        : (menu + 1u) % MENU_ITEMS);
-      mark_menu(menu);
       draw_menu();
     } else if (event == KEY_OK || event == KEY_OK_LONG) {
       if (menu == 0u) {
-        start_daily();
+        start_round(false);
       } else if (menu == 1u) {
-        start_errors();
+        start_round(true);
       } else if (menu == 2u) {
 #ifndef WORD_TESTER_SIMULATOR
         start_import();
 #else
-        show_message(UI_MSG_IMPORT_ERR, MESSAGE_TICKS, SCREEN_MENU);
+        show_overlay(UI_MSG_IMPORT_ERR, MESSAGE_TICKS);
 #endif
       } else {
         clear_error_book();
       }
     }
     break;
-  }
-  case SCREEN_STUDY_A:
-    if (event == KEY_OK || event == KEY_OK_LONG) {
-      page = 0;
-      screen = SCREEN_STUDY_B;
-      mark_settings();
-      load_current();
-      draw_screen();
+  case SCREEN_WORD:
+    if (!revealed) {
+      if (event == KEY_OK || event == KEY_OK_LONG) {
+        revealed = true;
+        draw_screen();
+      } else if (event == KEY_CANCEL) {
+        screen = SCREEN_MENU;
+        draw_screen();
+      } else if (event == KEY_UP || event == KEY_DOWN) {
+        move_word(event == KEY_UP ? -1 : 1);
+      }
+    } else if (event == KEY_OK) {
+      if (list_errors) {
+        error_judge(true);
+      } else {
+        judge(true);
+      }
     } else if (event == KEY_CANCEL) {
-      to_menu();
-    } else if (event == KEY_UP || event == KEY_DOWN) {
-      move_word(event == KEY_UP ? -1 : 1);
-    }
-    break;
-  case SCREEN_STUDY_B:
-    if (event == KEY_OK) {
-      study_judge(true);
-    } else if (event == KEY_CANCEL) {
-      study_judge(false);
+      if (list_errors) {
+        error_judge(false);
+      } else {
+        judge(false);
+      }
     } else if (event == KEY_CANCEL_LONG) {
-      to_menu();
-    } else if (event == KEY_UP || event == KEY_DOWN) {
-      turn_page(event == KEY_UP ? -1 : 1);
-    }
-    break;
-  case SCREEN_ERR_A:
-    if (event == KEY_OK || event == KEY_OK_LONG) {
-      page = 0;
-      screen = SCREEN_ERR_B;
-      load_current();
+      screen = SCREEN_MENU;
       draw_screen();
-    } else if (event == KEY_CANCEL) {
-      to_menu();
-    } else if (event == KEY_UP || event == KEY_DOWN) {
-      move_word(event == KEY_UP ? -1 : 1);
     }
     break;
-  case SCREEN_ERR_B:
-    if (event == KEY_OK) {
-      error_judge(true);
-    } else if (event == KEY_CANCEL) {
-      error_judge(false);
-    } else if (event == KEY_CANCEL_LONG) {
-      to_menu();
-    } else if (event == KEY_UP || event == KEY_DOWN) {
-      turn_page(event == KEY_UP ? -1 : 1);
-    }
-    break;
-  case SCREEN_RESULT:
+  case SCREEN_SUMMARY:
     if (event == KEY_OK || event == KEY_OK_LONG) {
       quiz_restart();
       position = 0;
-      page = 0;
-      load_current();
-      screen = SCREEN_STUDY_A;
-      mark_settings();
+      revealed = false;
+      screen = SCREEN_WORD;
       draw_screen();
     } else if (event == KEY_CANCEL || event == KEY_CANCEL_LONG) {
-      to_menu();
+      screen = SCREEN_MENU;
+      draw_screen();
     }
     break;
 #ifndef WORD_TESTER_SIMULATOR
   case SCREEN_IMPORT:
     if (event == KEY_CANCEL) {
       serial_vocab_cancel();
-      show_message(UI_MSG_ABORTED, MESSAGE_TICKS, SCREEN_MENU);
+      screen = SCREEN_MENU;
+      show_overlay(UI_MSG_ABORTED, MESSAGE_TICKS);
     }
     break;
 #endif
@@ -709,12 +488,12 @@ void main(void) {
   display_invalidate();
   error_log_init();
   vocab_init();
-  settings_load(&settings);
 #ifndef WORD_TESTER_SIMULATOR
   uart_init();
   serial_vocab_init();
 #endif
   screen = SCREEN_MENU;
+  menu = 0;
   draw_screen();
 
   while (1) {
@@ -727,9 +506,9 @@ void main(void) {
       poll_import();
     }
 #endif
-    if (screen == SCREEN_MESSAGE && (int16_t)(timer_ticks() - message_deadline) >= 0) {
-      message_expired();
+    if (overlay_active && (int16_t)(timer_ticks() - overlay_deadline) >= 0) {
+      overlay_active = false;
+      draw_screen();
     }
-    flush_settings();
   }
 }

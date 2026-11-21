@@ -2,20 +2,20 @@
 
 #include <string.h>
 
-#include "settings.h"
-
 #define BITMAP_BYTES (ERROR_LOG_CAPACITY / 8u)
-#define PAYLOAD_BYTES (BITMAP_BYTES + 2u + 4u)
+/* seq(2) + bitmap(6) + bank(1) + count(1) */
+#define PAYLOAD_BYTES (2u + BITMAP_BYTES + 2u)
 
 static __idata uint8_t errors[BITMAP_BYTES];
-static __idata Settings current_settings;
+static __idata uint8_t active_bank;
+static __idata uint8_t active_count;
 
 #ifndef WORD_TESTER_SIMULATOR
 
 #include "eeprom_record.h"
 #include "iap_eeprom.h"
 
-#define RECORD_SIZE 16u
+#define RECORD_SIZE (PAYLOAD_BYTES + EEPROM_RECORD_OVERHEAD)
 #define SLOTS_PER_SECTOR (EEPROM_SECTOR_SIZE / RECORD_SIZE)
 
 static __xdata uint8_t payload[PAYLOAD_BYTES];
@@ -31,10 +31,21 @@ static uint16_t slot_address(uint8_t sector, uint8_t slot) {
   return sector_address(sector) + (uint16_t)slot * RECORD_SIZE;
 }
 
+static void fill_payload(void) {
+  uint8_t index;
+
+  payload[0] = (uint8_t)generation;
+  payload[1] = (uint8_t)(generation >> 8);
+  for (index = 0; index < BITMAP_BYTES; ++index) {
+    payload[2 + index] = errors[index];
+  }
+  payload[2 + BITMAP_BYTES] = active_bank;
+  payload[3 + BITMAP_BYTES] = active_count;
+}
+
 static bool append_record(void) {
   uint8_t sector = active_sector;
   uint8_t slot = used[sector];
-  uint16_t next = generation + 1u;
 
   if (slot == SLOTS_PER_SECTOR) {
     sector ^= 1u;
@@ -44,19 +55,13 @@ static bool append_record(void) {
     }
     slot = 0;
   }
-  payload[0] = (uint8_t)next;
-  payload[1] = (uint8_t)(next >> 8);
-  memcpy(payload + 2, errors, BITMAP_BYTES);
-  payload[2 + BITMAP_BYTES] = current_settings.menu_mode;
-  payload[3 + BITMAP_BYTES] = current_settings.word_index;
-  payload[4 + BITMAP_BYTES] = current_settings.correct;
-  payload[5 + BITMAP_BYTES] = current_settings.page;
+  ++generation;
+  fill_payload();
   if (!eeprom_record_save(slot_address(sector, slot), payload, PAYLOAD_BYTES)) {
     return false;
   }
   used[sector] = (uint8_t)(slot + 1u);
   active_sector = sector;
-  generation = next;
   return true;
 }
 
@@ -64,7 +69,8 @@ static bool append_record(void) {
 
 void error_log_init(void) {
   memset(errors, 0, sizeof(errors));
-  memset(&current_settings, 0, sizeof(current_settings));
+  active_bank = 0;
+  active_count = 0;
 #ifndef WORD_TESTER_SIMULATOR
   {
     uint8_t sector;
@@ -92,11 +98,14 @@ void error_log_init(void) {
         if (!found || (delta != 0u && delta < 0x8000u)) {
           generation = sequence;
           active_sector = sector;
-          memcpy(errors, payload + 2, BITMAP_BYTES);
-          current_settings.menu_mode = payload[2 + BITMAP_BYTES];
-          current_settings.word_index = payload[3 + BITMAP_BYTES];
-          current_settings.correct = payload[4 + BITMAP_BYTES];
-          current_settings.page = payload[5 + BITMAP_BYTES];
+          {
+            uint8_t index;
+            for (index = 0; index < BITMAP_BYTES; ++index) {
+              errors[index] = payload[2 + index];
+            }
+          }
+          active_bank = payload[2 + BITMAP_BYTES];
+          active_count = payload[3 + BITMAP_BYTES];
           found = true;
         }
       }
@@ -109,6 +118,40 @@ bool error_log_get(uint8_t id) {
   return id < ERROR_LOG_CAPACITY && (errors[id >> 3] & (1u << (id & 7u)));
 }
 
+void library_state(uint8_t *bank, uint8_t *count) {
+  *bank = active_bank;
+  *count = active_count;
+}
+
+#ifndef WORD_TESTER_SIMULATOR
+/* Apply a bitmap change and persist it; roll everything back if the append
+ * fails, so RAM never claims something the EEPROM does not hold. */
+static bool commit_fields(uint8_t bitmap_byte, uint8_t bitmap_mask, bool clear) {
+  __idata uint8_t saved[BITMAP_BYTES];
+  uint8_t saved_bank = active_bank;
+  uint8_t saved_count = active_count;
+  uint8_t index;
+
+  for (index = 0; index < BITMAP_BYTES; ++index) {
+    saved[index] = errors[index];
+  }
+  if (clear) {
+    memset(errors, 0, sizeof(errors));
+  } else {
+    errors[bitmap_byte] ^= bitmap_mask;
+  }
+  if (!append_record()) {
+    for (index = 0; index < BITMAP_BYTES; ++index) {
+      errors[index] = saved[index];
+    }
+    active_bank = saved_bank;
+    active_count = saved_count;
+    return false;
+  }
+  return true;
+}
+#endif
+
 bool error_log_set(uint8_t id, bool missed) {
   uint8_t byte = (uint8_t)(id >> 3);
   uint8_t mask = (uint8_t)(1u << (id & 7u));
@@ -119,59 +162,47 @@ bool error_log_set(uint8_t id, bool missed) {
   if (error_log_get(id) == missed) {
     return true;
   }
-  errors[byte] ^= mask;
 #ifndef WORD_TESTER_SIMULATOR
-  if (!append_record()) {
-    errors[byte] ^= mask;
-    return false;
-  }
-#endif
+  return commit_fields(byte, mask, false);
+#else
+  errors[byte] ^= mask;
   return true;
+#endif
 }
 
 bool error_log_clear_all(void) {
   uint8_t index;
-  uint8_t empty = 1;
 
   for (index = 0; index < BITMAP_BYTES; ++index) {
     if (errors[index]) {
-      empty = 0;
       break;
     }
   }
-  if (empty) {
+  if (index == BITMAP_BYTES) {
     return true;
   }
 #ifndef WORD_TESTER_SIMULATOR
-  memset(errors, 0, sizeof(errors));
-  if (!append_record()) {
-    return false;
-  }
-  return true;
+  return commit_fields(0, 0, true);
 #else
-  (void)index;
   memset(errors, 0, sizeof(errors));
   return true;
 #endif
 }
 
-void settings_load(Settings *settings) {
-  *settings = current_settings;
-}
+bool library_commit(uint8_t bank, uint8_t count) {
+  uint8_t previous_bank = active_bank;
+  uint8_t previous_count = active_count;
 
-bool settings_save(const Settings *settings) {
-  Settings previous;
-
-  if (memcmp(&current_settings, settings, sizeof(*settings)) == 0) {
-    return true;
-  }
-  previous = current_settings;
-  current_settings = *settings;
+  active_bank = bank;
+  active_count = count;
 #ifndef WORD_TESTER_SIMULATOR
-  if (!append_record()) {
-    current_settings = previous;
+  if (!commit_fields(0, 0, true)) {
+    active_bank = previous_bank;
+    active_count = previous_count;
     return false;
   }
+#else
+  memset(errors, 0, sizeof(errors));
 #endif
   return true;
 }

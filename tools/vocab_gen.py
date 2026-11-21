@@ -11,8 +11,7 @@ import pathlib
 
 WORD_LEN = 16
 PART_LEN = 3
-MEANING_LEN = 20
-PAGE_BYTES = 16
+MEANING_LEN = 16
 
 
 def c_bytes(data):
@@ -27,26 +26,6 @@ def valid_ascii(text, limit, name):
             raise ValueError(f"{name} must be printable ASCII: {text!r}")
         if char in '|\\"':
             raise ValueError(f"{name} contains a reserved character: {text!r}")
-
-
-def page_split(encoded):
-    """Split GB2312 bytes into pages of <= 16 bytes without breaking a pair."""
-    pages = []
-    start = 0
-    used = 0
-    index = 0
-    while index < len(encoded):
-        size = 2 if encoded[index] >= 0x80 else 1
-        if size == 2 and index + 1 >= len(encoded):
-            raise ValueError("meaning ends with a broken GB2312 pair")
-        if used + size > PAGE_BYTES:
-            pages.append(encoded[start:index])
-            start = index
-            used = 0
-        used += size
-        index += size
-    pages.append(encoded[start:index])
-    return pages
 
 
 def load_rows(path):
@@ -69,8 +48,7 @@ def load_rows(path):
             if not encoded or len(encoded) > MEANING_LEN:
                 raise ValueError(
                     f"line {line_number}: meaning must be 1-{MEANING_LEN} GB2312 bytes")
-            pages = page_split(encoded)
-            rows.append((word, part, encoded, len(pages)))
+            rows.append((word, part, encoded))
     if not rows:
         raise ValueError("no vocabulary rows found")
     return rows
@@ -89,8 +67,8 @@ def render(rows):
         "",
         "static const __code Word builtin_words[BUILTIN_WORD_COUNT] = {",
     ]
-    for word, part, meaning, pages in rows:
-        out.append(f"  /* {len(meaning)} bytes, {pages} page(s) */")
+    for word, part, meaning in rows:
+        out.append(f"  /* {len(meaning)} bytes */")
         out.append(
             "  {" + c_bytes(word.encode("ascii")) + ", "
             + c_bytes(part.encode("ascii")) + ", "

@@ -16,7 +16,6 @@ extern void host_feed(const uint8_t *data, size_t length);
 extern void host_clear_tx(void);
 extern const uint8_t *host_tx(size_t *length);
 
-#define HELLO 0x01u
 #define BEGIN 0x02u
 #define RECORD 0x03u
 #define END 0x04u
@@ -33,22 +32,8 @@ static void check(bool condition, const char *message) {
   }
 }
 
-static uint16_t crc16(const uint8_t *data, size_t length) {
-  uint16_t crc = 0xffffu;
-
-  for (size_t index = 0; index < length; ++index) {
-    crc ^= (uint16_t)data[index] << 8;
-    for (uint8_t bit = 0; bit < 8u; ++bit) {
-      crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u)
-                            : (uint16_t)(crc << 1);
-    }
-  }
-  return crc;
-}
-
 static size_t make_frame(uint8_t *out, uint8_t type, const uint8_t *payload,
                          uint8_t length) {
-  uint16_t crc;
   size_t used = 0;
 
   out[used++] = 0xa5u;
@@ -58,9 +43,6 @@ static size_t make_frame(uint8_t *out, uint8_t type, const uint8_t *payload,
     memcpy(out + used, payload, length);
     used += length;
   }
-  crc = crc16(out + 1, used - 1);
-  out[used++] = (uint8_t)crc;
-  out[used++] = (uint8_t)(crc >> 8);
   return used;
 }
 
@@ -85,7 +67,7 @@ static uint8_t send(uint8_t type, const uint8_t *payload, uint8_t length) {
 static void word_payload(uint8_t *out, uint8_t index, const char *spelling,
                          const char *part, const uint8_t *meaning,
                          uint8_t meaning_length) {
-  memset(out, 0, 44);
+  memset(out, 0, 40);
   out[0] = index;
   out[1] = 0;
   memcpy(out + 2, spelling, strlen(spelling));
@@ -116,34 +98,44 @@ int main(void) {
   vocab_init();
   serial_vocab_init();
   check(quiz_start(false), "built in words load");
-  check(quiz_total() == 12u, "12 built in words");
+  check(quiz_total() == 8u, "8 built in words");
   check(!has_word("alpha"), "alpha absent before import");
 
-  check(send(HELLO, NULL, 0) == ACK, "HELLO acknowledged");
   check(send(BEGIN, begin, 2) == ACK, "BEGIN acknowledged");
   word_payload(payload, 0, "alpha", "n.", alpha, sizeof(alpha));
-  check(send(RECORD, payload, 44) == ACK, "first record acknowledged");
+  check(send(RECORD, payload, 40) == ACK, "first record acknowledged");
   word_payload(payload, 1, "beta", "n.", beta, sizeof(beta));
-  check(send(RECORD, payload, 44) == ACK, "second record acknowledged");
+  check(send(RECORD, payload, 40) == ACK, "second record acknowledged");
   check(send(END, NULL, 0) == ACK, "END committed");
 
   check(quiz_start(false), "quiz after import");
-  check(quiz_total() == 14u, "two imported words visible");
+  check(quiz_total() == 10u, "two imported words visible");
   check(has_word("alpha"), "alpha imported");
   check(has_word("beta"), "beta imported");
   check(serial_vocab_state() == IMPORT_DONE, "import state done");
 
-  /* A corrupt frame is rejected with a CRC NAK. */
+  /* Wrong payload length and out-of-order indices are refused. */
+  begin[0] = 2;
+  check(send(BEGIN, begin, 2) == ACK, "probe BEGIN acknowledged");
   {
-    uint8_t frame[16];
-    size_t size = make_frame(frame, HELLO, NULL, 0);
+    uint8_t frame[64];
+    size_t size;
 
-    frame[size - 1] ^= 0x5au;
+    word_payload(payload, 0, "alpha", "n.", alpha, sizeof(alpha));
     host_clear_tx();
+    size = make_frame(frame, RECORD, payload, 39);
     host_feed(frame, size);
     serial_vocab_poll();
-    check(reply_byte() == NAK, "bad crc gets NAK");
+    check(reply_byte() == NAK, "wrong record length gets NAK");
+
+    host_clear_tx();
+    payload[0] = 1; /* index 1 before index 0 */
+    size = make_frame(frame, RECORD, payload, 40);
+    host_feed(frame, size);
+    serial_vocab_poll();
+    check(reply_byte() == NAK, "out of order record gets NAK");
   }
+  check(send(ABORT, NULL, 0) == ACK, "probe ABORT acknowledged");
   /* More words than slots is refused before erasing anything. */
   begin[0] = VOCAB_DATA_SLOTS + 1u;
   host_clear_tx();
@@ -160,11 +152,11 @@ int main(void) {
   begin[0] = 1;
   check(send(BEGIN, begin, 2) == ACK, "second BEGIN acknowledged");
   word_payload(payload, 0, "gamma", "n.", gamma, sizeof(gamma));
-  check(send(RECORD, payload, 44) == ACK, "staging record acknowledged");
+  check(send(RECORD, payload, 40) == ACK, "staging record acknowledged");
   check(send(ABORT, NULL, 0) == ACK, "ABORT acknowledged");
   vocab_init();
   check(quiz_start(false), "quiz after aborted import");
-  check(quiz_total() == 14u, "committed library survives ABORT");
+  check(quiz_total() == 10u, "committed library survives ABORT");
   check(!has_word("gamma"), "aborted staging bank is not active");
 
   /* Missing records are refused at END. */

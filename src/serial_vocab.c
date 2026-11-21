@@ -1,13 +1,12 @@
 #include "serial_vocab.h"
 
 #include <stdint.h>
-#include <string.h>
-
 #include "uart.h"
 #include "vocab.h"
 
+/* A5 | TYPE | LEN | PAYLOAD. No checksum by design: the PC tool is the only
+ * writer and every frame is acknowledged before the next one is sent. */
 #define FRAME_START 0xa5u
-#define FRAME_HELLO 0x01u
 #define FRAME_BEGIN 0x02u
 #define FRAME_RECORD 0x03u
 #define FRAME_END 0x04u
@@ -17,7 +16,6 @@
 #define REPLY_NAK 0x15u
 
 #define NAK_FORMAT 'F'
-#define NAK_CRC 'C'
 #define NAK_FULL 'N'
 #define NAK_SAVE 'S'
 #define NAK_SEQUENCE 'T'
@@ -29,39 +27,17 @@ typedef enum {
   PARSER_IDLE,
   PARSER_TYPE,
   PARSER_LENGTH,
-  PARSER_PAYLOAD,
-  PARSER_CRC_LO,
-  PARSER_CRC_HI
+  PARSER_PAYLOAD
 } ParserState;
 
 static __idata ParserState parser;
 static __idata uint8_t frame_type;
 static __idata uint8_t frame_length;
 static __idata uint8_t payload_index;
-static __idata uint16_t frame_crc;
-static __idata uint16_t expected_crc;
-
-static __xdata uint8_t incoming_index[2];
-
 static __idata uint8_t import_state;
 static __idata uint8_t import_total;
 static __idata uint8_t import_received;
-static __xdata uint8_t import_seen[4];
-
-static uint8_t bit_mask(uint8_t index) {
-  return (uint8_t)(1u << (index & 7u));
-}
-
-static uint16_t crc_update(uint16_t crc, uint8_t value) {
-  uint8_t bit;
-
-  crc ^= (uint16_t)value << 8;
-  for (bit = 0; bit < 8u; ++bit) {
-    crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u)
-                          : (uint16_t)(crc << 1);
-  }
-  return crc;
-}
+static __xdata uint8_t incoming_index[2];
 
 static void reply_ack(void) {
   uart_write_byte(REPLY_ACK);
@@ -77,8 +53,6 @@ static void reset_parser(void) {
   frame_type = 0;
   frame_length = 0;
   payload_index = 0;
-  frame_crc = 0xffffu;
-  expected_crc = 0;
 }
 
 static void store_payload(uint8_t value) {
@@ -95,14 +69,6 @@ static void store_payload(uint8_t value) {
 
 static void handle_frame(void) {
   switch (frame_type) {
-  case FRAME_HELLO: {
-    if (frame_length != 0u) {
-      reply_nak(NAK_FORMAT);
-      return;
-    }
-    reply_ack();
-    return;
-  }
   case FRAME_BEGIN: {
     uint8_t count;
 
@@ -121,7 +87,6 @@ static void handle_frame(void) {
     }
     import_total = count;
     import_received = 0;
-    memset(import_seen, 0, sizeof(import_seen));
     import_state = IMPORT_RECEIVING;
     reply_ack();
     return;
@@ -138,7 +103,7 @@ static void handle_frame(void) {
       return;
     }
     index = incoming_index[0];
-    if (index >= import_total) {
+    if (index != import_received) {
       reply_nak(NAK_SEQUENCE);
       return;
     }
@@ -150,10 +115,7 @@ static void handle_frame(void) {
       reply_nak(NAK_SAVE);
       return;
     }
-    if (!(import_seen[index >> 3] & bit_mask(index))) {
-      import_seen[index >> 3] |= bit_mask(index);
-      ++import_received;
-    }
+    ++import_received;
     reply_ack();
     return;
   }
@@ -198,34 +160,21 @@ static void feed(uint8_t value) {
     break;
   case PARSER_TYPE:
     frame_type = value;
-    frame_crc = crc_update(0xffffu, value);
     parser = PARSER_LENGTH;
     break;
   case PARSER_LENGTH:
     frame_length = value;
-    frame_crc = crc_update(frame_crc, value);
     payload_index = 0;
-    parser = frame_length ? PARSER_PAYLOAD : PARSER_CRC_LO;
-    break;
-  case PARSER_PAYLOAD:
-    store_payload(value);
-    frame_crc = crc_update(frame_crc, value);
-    ++payload_index;
-    if (payload_index == frame_length) {
-      parser = PARSER_CRC_LO;
+    parser = frame_length ? PARSER_PAYLOAD : PARSER_IDLE;
+    if (!frame_length) {
+      handle_frame();
     }
     break;
-  case PARSER_CRC_LO:
-    expected_crc = value;
-    parser = PARSER_CRC_HI;
-    break;
-  case PARSER_CRC_HI:
+  case PARSER_PAYLOAD:
   default:
-    expected_crc |= (uint16_t)((uint16_t)value << 8);
-    parser = PARSER_IDLE;
-    if (expected_crc != frame_crc) {
-      reply_nak(NAK_CRC);
-    } else {
+    store_payload(value);
+    if (++payload_index == frame_length) {
+      parser = PARSER_IDLE;
       handle_frame();
     }
     break;
@@ -237,7 +186,6 @@ void serial_vocab_init(void) {
   import_state = IMPORT_IDLE;
   import_total = 0;
   import_received = 0;
-  memset(import_seen, 0, sizeof(import_seen));
 }
 
 void serial_vocab_poll(void) {
