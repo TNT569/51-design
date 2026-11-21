@@ -28,9 +28,13 @@ typedef enum {
 #ifdef WORD_TESTER_SIMULATOR
 #define FEEDBACK_TICKS 3u
 #define MESSAGE_TICKS 10u
+#define INPUT_LOCK_TICKS 1u
 #else
-#define FEEDBACK_TICKS 30u  /* 300 ms judge prompt */
-#define MESSAGE_TICKS 100u  /* 1 s information prompt */
+/* 300 ms was unreadable on the real panel; the prompt now stays for a second
+ * and a half on information screens. */
+#define FEEDBACK_TICKS 100u  /* 1.0 s: known / missed / removed / kept */
+#define MESSAGE_TICKS 150u   /* 1.5 s: cleared / empty / save fail / aborted */
+#define INPUT_LOCK_TICKS 15u /* 150 ms: swallow a duplicate press after judging */
 #endif
 
 static __idata Screen screen;
@@ -43,6 +47,7 @@ static __idata uint8_t row_length;
 
 static __idata bool overlay_active;
 static __idata uint16_t overlay_deadline;
+static __idata uint16_t input_lock_until;
 
 static BUFFER_SPACE char row_text[DISPLAY_COLS + 1u];
 
@@ -278,6 +283,7 @@ static void show_overlay(const char __code *text, uint16_t ticks) {
   row_show(3);
   overlay_active = true;
   overlay_deadline = (uint16_t)(timer_ticks() + ticks);
+  input_lock_until = (uint16_t)(timer_ticks() + INPUT_LOCK_TICKS);
 }
 
 /* --------------------------------------------------------------------- flow */
@@ -398,9 +404,15 @@ static void poll_import(void) {
 /* --------------------------------------------------------------- key router */
 
 static void handle_key(KeyEvent event) {
-  if (event == KEY_NONE || overlay_active) {
+  if (event == KEY_NONE) {
     return;
   }
+  /* A press right after judging must not grade the next word by accident, but a
+   * deliberate press dismisses the prompt instead of waiting for it. */
+  if ((int16_t)(timer_ticks() - input_lock_until) < 0) {
+    return;
+  }
+  overlay_active = false;
 
   switch (screen) {
   case SCREEN_MENU:
