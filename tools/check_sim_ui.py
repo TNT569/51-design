@@ -92,16 +92,16 @@ def main():
     screen = Screen(symbol_address())
     screen.rows(*menu0)
 
-    # Keys: OK = X (记错 / 保留), Cancel = V (掌握 / 消灭).
+    # Keys: OK = V (掌握 / 消灭), Cancel = X (记错 / 保留).
     screen.press(KEY_OK, ["[001/010] 普通", "abandon", "v.", "[ 按OK看释义]"])
     screen.press(KEY_OK, ["[001/010] v.", "abandon", "放弃, 遗弃",
-                          "OK记错 CAN掌握"])
-    screen.press(KEY_CANCEL, ["[002/010] 普通", "accurate", "a.", "[ 按OK看释义]"])
+                          "OK掌握 CAN记错"])
+    screen.press(KEY_OK, ["[002/010] 普通", "accurate", "a.", "[ 按OK看释义]"])
     screen.press(KEY_DOWN, ["[003/010] 普通", "benefit", "n.", "[ 按OK看释义]"])
     screen.press(KEY_UP, ["[002/010] 普通", "accurate", "a.", "[ 按OK看释义]"])
     screen.press(KEY_OK, ["[002/010] a.", "accurate", "准确的, 精确",
-                          "OK记错 CAN掌握"])
-    screen.press(KEY_OK, ["[003/010] 普通", "benefit", "n.", "[ 按OK看释义]"])
+                          "OK掌握 CAN记错"])
+    screen.press(KEY_CANCEL, ["[003/010] 普通", "benefit", "n.", "[ 按OK看释义]"])
 
     # Back to the menu: exactly one word is in the error book.
     screen.press(KEY_CANCEL, [">1. 每日背词", " 2. 重点错词(01)",
@@ -110,15 +110,14 @@ def main():
                             " 3. 热词库导入", " 4. 清空错词本"])
     screen.press(KEY_OK, ["[ 错词01/01]", "accurate", "a.", "[ 按OK看释义]"])
     screen.press(KEY_OK, ["[ 错词01/01] a.", "accurate", "准确的, 精确",
-                          "OK保留 CAN消灭"])
-    # 保留 keeps the word and must return to the un-revealed side (the old build
-    # stayed revealed and swallowed Cancel, which felt like being stuck).
-    screen.press(KEY_OK, ["[ 错词01/01]", "accurate", "a.", "[ 按OK看释义]"])
-    # 消灭 removes it: the book is empty, so we land back on the menu.
+                          "OK消灭 CAN保留"])
+    # Cancel = 保留: keep the word and return to the un-revealed side.
+    screen.press(KEY_CANCEL, ["[ 错词01/01]", "accurate", "a.", "[ 按OK看释义]"])
+    # OK = 消灭: the book is empty, so we land back on the menu.
     screen.press(KEY_OK, ["[ 错词01/01] a.", "accurate", "准确的, 精确",
-                          "OK保留 CAN消灭"])
-    screen.press(KEY_CANCEL, [" 1. 每日背词", ">2. 重点错词(00)",
-                              " 3. 热词库导入", " 4. 清空错词本"])
+                          "OK消灭 CAN保留"])
+    screen.press(KEY_OK, [" 1. 每日背词", ">2. 重点错词(00)",
+                          " 3. 热词库导入", " 4. 清空错词本"])
 
     # SUMMARY is a hard requirement: grade the whole round and check the page.
     screen.press(KEY_UP, [">1. 每日背词", " 2. 重点错词(00)",
@@ -126,7 +125,7 @@ def main():
     screen.press(KEY_OK, ["[001/010] 普通", "abandon", "v.", "[ 按OK看释义]"])
     for _ in range(10):
         screen.press(KEY_OK)      # reveal
-        screen.press(KEY_CANCEL)  # V: mastered
+        screen.press(KEY_OK)      # V: mastered
     screen.rows("已答:10 掌握:10", "正确率:100%", "", "OK: 重测 X: 菜单")
 
     actual = run(screen)

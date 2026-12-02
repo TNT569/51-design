@@ -63,12 +63,10 @@ static void wait_cycles(uint8_t loops) {
   }
 }
 
-static void wait_ms(uint8_t ms) {
+/* ~1 ms per unit: 230 iterations of 4 nops at 11.0592 MHz / 12. */
+static void wait_ms(uint16_t ms) {
   while (ms--) {
-    wait_cycles(200u);
-    wait_cycles(200u);
-    wait_cycles(200u);
-    wait_cycles(200u);
+    wait_cycles(230u);
   }
 }
 
@@ -105,29 +103,29 @@ static void lcd_byte(uint8_t is_data, uint8_t value) {
     lcd_bit(0);
   }
   LCD_CS = 0;          /* CLR CS, as in the datasheet sample */
-  wait_ms(2);          /* the sample waits 2 ms after every byte */
+  wait_ms(LCD_BYTE_WAIT_MS); /* datasheet sample: 2 ms per byte */
 }
 
 static const __code uint8_t line_address[4] = {0x80u, 0x90u, 0x88u, 0x98u};
 
 static void lcd_init(void) {
-  wait_ms(40);
+  wait_ms(LCD_POWER_ON_MS);
   LCD_RST = 0;
-  wait_ms(2);
+  wait_ms(LCD_RESET_LOW_MS);
   LCD_RST = 1;
   LCD_CS = 0;
   LCD_SID = 1;
   LCD_SCLK = 0;
-  wait_ms(1);
+  wait_ms(LCD_INIT_WAIT_MS);
 
   lcd_byte(0, 0x30);
-  wait_ms(1);
+  wait_ms(LCD_INIT_WAIT_MS);
   lcd_byte(0, 0x30);
-  wait_ms(1);
+  wait_ms(LCD_INIT_WAIT_MS);
   lcd_byte(0, 0x0c);
-  wait_ms(1);
+  wait_ms(LCD_INIT_WAIT_MS);
   lcd_byte(0, 0x01);
-  wait_ms(12);
+  wait_ms(LCD_CLEAR_WAIT_MS);
   lcd_byte(0, 0x06);
 }
 
@@ -173,18 +171,12 @@ void main(void) {
     for (row = 1; row < 4u; ++row) {
       lcd_line(row);
     }
-    wait_ms(250);
-    wait_ms(250);
-    wait_ms(250);
-    wait_ms(250);
+    wait_ms(TEST_PHASE_MS);
 
     puts_("phase B: blank\r\n");
     for (row = 0; row < 4u; ++row) {
       lcd_blank(row);
     }
-    wait_ms(250);
-    wait_ms(250);
-    wait_ms(250);
-    wait_ms(250);
+    wait_ms(TEST_PHASE_MS);
   }
 }

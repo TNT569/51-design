@@ -63,12 +63,10 @@ static void wait_cycles(uint8_t loops) {
   }
 }
 
-static void wait_ms(uint8_t ms) {
+/* ~1 ms per unit: 230 iterations of 4 nops at 11.0592 MHz / 12. */
+static void wait_ms(uint16_t ms) {
   while (ms--) {
-    wait_cycles(200u);
-    wait_cycles(200u);
-    wait_cycles(200u);
-    wait_cycles(200u);
+    wait_cycles(230u);
   }
 }
 
@@ -133,7 +131,7 @@ static void lcd_byte(uint8_t is_data, uint8_t value) {
   }
   /* Datasheet sample waits 2 ms after every byte; instruction time is 72 us
    * (1.6 ms for clear) so 2 ms can never be too short. */
-  wait_ms(2);
+  wait_ms(LCD_BYTE_WAIT_MS);
 }
 
 static const __code uint8_t line_address[4] = {0x80u, 0x90u, 0x88u, 0x98u};
@@ -156,28 +154,28 @@ static void lcd_variant(uint8_t mode, uint8_t nops, uint8_t invert,
   reset_pulse = pulse;
 
   /* Datasheet 5.5: power on, > 40 ms, then XRESET low -> high, > 100 us. */
-  wait_ms(40);
+  wait_ms(LCD_POWER_ON_MS);
   if (pulse) {
     LCD_RST = 0;
-    wait_ms(2);
+    wait_ms(LCD_RESET_LOW_MS);
   }
   LCD_RST = 1;
   LCD_CS = (mode == 2u) ? 0 : 1;
   LCD_SID = 1;
   LCD_SCLK = invert ? 1 : 0;
-  wait_ms(1);
+  wait_ms(LCD_INIT_WAIT_MS);
 
   lcd_byte(0, 0x30);       /* function set   */
-  wait_ms(1);              /* > 100 us       */
+  wait_ms(LCD_INIT_WAIT_MS);              /* > 100 us       */
   lcd_byte(0, 0x30);       /* function set   */
-  wait_ms(1);              /* > 37 us        */
+  wait_ms(LCD_INIT_WAIT_MS);              /* > 37 us        */
   lcd_byte(0, 0x0c);       /* display on     */
   if (noise_only) {
     return;                /* keep DDRAM: noise proves the data path */
   }
-  wait_ms(1);              /* > 100 us       */
+  wait_ms(LCD_INIT_WAIT_MS);              /* > 100 us       */
   lcd_byte(0, 0x01);       /* clear display  */
-  wait_ms(12);             /* > 10 ms        */
+  wait_ms(LCD_CLEAR_WAIT_MS);             /* > 10 ms        */
   lcd_byte(0, 0x06);       /* entry mode     */
 }
 
@@ -192,14 +190,14 @@ static void pin_test(void) {
   LCD_SID = 1;
   LCD_SCLK = 1;
   LCD_RST = 1;
-  wait_ms(1);
+  wait_ms(LCD_INIT_WAIT_MS);
   high = (uint8_t)(P3 & 0x3cu);
 
   LCD_CS = 0;
   LCD_SID = 0;
   LCD_SCLK = 0;
   LCD_RST = 0;
-  wait_ms(1);
+  wait_ms(LCD_INIT_WAIT_MS);
   low = (uint8_t)(P3 & 0x3cu);
 
   LCD_CS = 1;
@@ -286,7 +284,7 @@ void main(void) {
   LCD_CS = 1;
   LCD_SID = 1;
   LCD_SCLK = 1;
-  wait_ms(5);
+  wait_ms(LCD_INIT_WAIT_MS);
   p3_read = P3;
   puts_("P3 driven high, read 0x");
   put_hex(p3_read);
@@ -322,7 +320,7 @@ void main(void) {
           put_hex((uint8_t)(0xf0u | keys));
           puts_("\r\n");
         }
-        wait_ms(100);
+        wait_ms(TEST_KEY_POLL_MS);
       }
     }
     ++index;

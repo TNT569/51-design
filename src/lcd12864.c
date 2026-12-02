@@ -78,7 +78,7 @@ static void send_byte(uint8_t is_data, uint8_t value) {
 #if LCD_CS_PULSE_PER_BYTE
   LCD_CS = 0;
 #endif
-  delay_us(72);
+  delay_us(LCD_CMD_WAIT_US);
 }
 
 #endif
@@ -148,25 +148,26 @@ void lcd_init(void) {
 #ifdef WORD_TESTER_LCD_STUB
   lcd_write_cmd(0x01u);
 #else
-  /* The board drives the module's RST# from P3.5, so reset it explicitly:
-   * low pulse, then the >= 40 ms the ST7920 needs before the first command. */
-  LCD_RST = 0;
-  delay_ms(2);
-  LCD_RST = 1;
+  /* Datasheet 5.5: power on, > 40 ms, then XRESET low -> high, > 100 us. The
+   * board drives RST# from P3.5, so the pulse is ours to make. */
   LCD_CS = 1;
   LCD_SID = 1;
   LCD_SCLK = 1;
-  delay_ms(40);
+  delay_ms(LCD_POWER_ON_MS);
+  LCD_RST = 0;
+  delay_ms(LCD_RESET_LOW_MS);
+  LCD_RST = 1;
+  delay_ms(LCD_RESET_WAIT_MS);
 
-  /* Wake up the controller: 8-bit basic instruction set, display on,
-   * one single clear, entry mode = cursor increments to the right. */
+  /* Function set, function set, display on, one single clear, entry mode. */
   lcd_write_cmd(0x30);
-  delay_ms(2);
+  delay_ms(LCD_INIT_WAIT_MS);
   lcd_write_cmd(0x30);
-  delay_us(200);
+  delay_ms(LCD_INIT_WAIT_MS);
   lcd_write_cmd(0x0c);
+  delay_ms(LCD_INIT_WAIT_MS);
   lcd_write_cmd(0x01);
-  delay_ms(10);
+  delay_ms(LCD_CLEAR_WAIT_MS);
   lcd_write_cmd(0x06);
 #endif
 }

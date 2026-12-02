@@ -3,6 +3,7 @@
 
 #include "memspace.h"
 #include "reg52.h"
+#include "timing.h"
 
 /* HS12864-15C / ST7920, three-wire synchronous serial interface.
  * Board wiring: pin 5 RS(CS) -> P3.2, pin 6 R/W(SID) -> P3.3,

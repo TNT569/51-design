@@ -16,6 +16,7 @@
 
 #include "lcd12864.h"
 #include "reg52.h"
+#include "timing.h"
 
 void timer_delay_ticks(uint16_t ticks);
 
@@ -109,7 +110,7 @@ void main(void) {
   while (1) {
     sample = P1 & 0x0fu;
     if (sample != (last_p1 & 0x0fu)) {
-      delay_ms(20);
+      delay_ms(KEY_DEBOUNCE_MS);
       sample = P1 & 0x0fu;
       if (sample != (last_p1 & 0x0fu)) {
         last_p1 = (uint8_t)(0xf0u | sample);

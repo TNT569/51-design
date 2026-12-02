@@ -28,15 +28,13 @@ typedef enum {
 #ifdef WORD_TESTER_FAST_TIMING
 /* Only the s51 row-dump image uses short prompts, so the script runs quickly.
  * The Proteus/AT89C52 image shows the real 1.0/1.5 s prompts. */
-#define FEEDBACK_TICKS 3u
-#define MESSAGE_TICKS 10u
-#define INPUT_LOCK_TICKS 1u
+#define FEEDBACK_TICKS TEST_FEEDBACK_TICKS
+#define MESSAGE_TICKS TEST_MESSAGE_TICKS
+#define INPUT_LOCK_TICKS TEST_LOCK_TICKS
 #else
-/* 300 ms was unreadable on the real panel; the prompt now stays for a second
- * and a half on information screens. */
-#define FEEDBACK_TICKS 100u  /* 1.0 s: known / missed / removed / kept */
-#define MESSAGE_TICKS 150u   /* 1.5 s: cleared / empty / save fail / aborted */
-#define INPUT_LOCK_TICKS 15u /* 150 ms: swallow a duplicate press after judging */
+#define FEEDBACK_TICKS UI_FEEDBACK_TICKS
+#define MESSAGE_TICKS UI_MESSAGE_TICKS
+#define INPUT_LOCK_TICKS UI_INPUT_LOCK_TICKS
 #endif
 
 static __idata Screen screen;
@@ -452,18 +450,18 @@ static void handle_key(KeyEvent event) {
         move_word(event == KEY_UP ? -1 : 1);
       }
     } else if (event == KEY_OK) {
-      /* X: "I do not know it" / keep it in the error book. */
-      if (list_errors) {
-        error_judge(false);
-      } else {
-        judge(false);
-      }
-    } else if (event == KEY_CANCEL) {
       /* V: mastered / remove it from the error book. */
       if (list_errors) {
         error_judge(true);
       } else {
         judge(true);
+      }
+    } else if (event == KEY_CANCEL) {
+      /* X: "I do not know it" / keep it in the error book. */
+      if (list_errors) {
+        error_judge(false);
+      } else {
+        judge(false);
       }
     } else if (event == KEY_CANCEL_LONG) {
       screen = SCREEN_MENU;

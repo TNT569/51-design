@@ -3,8 +3,6 @@
 #include "common.h"
 #include "reg52.h"
 
-#define DEBOUNCE_TICKS 2u
-#define LONG_PRESS_TICKS 80u
 #define EVENT_QUEUE_SIZE 8u
 #define EVENT_QUEUE_MASK (EVENT_QUEUE_SIZE - 1u)
 
@@ -44,19 +42,19 @@ void key_scan(void) {
 
   for (index = 0; index < KEY_COUNT; ++index, mask <<= 1) {
     if ((pressed ^ stable) & mask) {
-      if (++changes[index] == DEBOUNCE_TICKS) {
+      if (++changes[index] == KEY_DEBOUNCE_TICKS) {
         changes[index] = 0;
         stable ^= mask;
         if (pressed & mask) {
           held[index] = 0;
-        } else if (held[index] < LONG_PRESS_TICKS) {
+        } else if (held[index] < KEY_LONG_PRESS_TICKS) {
           enqueue(short_events[index]);
         }
       }
     } else {
       changes[index] = 0;
-      if ((stable & mask) && held[index] < LONG_PRESS_TICKS) {
-        if (++held[index] == LONG_PRESS_TICKS) {
+      if ((stable & mask) && held[index] < KEY_LONG_PRESS_TICKS) {
+        if (++held[index] == KEY_LONG_PRESS_TICKS) {
           enqueue(long_events[index]);
         }
       }

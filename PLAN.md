@@ -124,9 +124,9 @@ python3 tools/check_sim_ui.py          # s51 端到端 UI 校验
 ```
 MENU     上下选 4 项，OK 进入，Cancel 无效（无电池、无休眠）
 WORD     revealed=0：词 + 词性 + [按OK看释义]；上下切词；Cancel（短/长）回菜单
-         revealed=1：词 + 释义 + “OK记错 CAN掌握”／错词本“OK保留 CAN消灭”
-                   OK   = X（记错 / 保留）
-                   Cancel = V（掌握 / 消灭）
+         revealed=1：词 + 释义 + “OK掌握 CAN记错”／错词本“OK消灭 CAN保留”
+                   OK     = V（掌握 / 消灭）
+                   Cancel = X（记错 / 保留）
          上下在 revealed 时忽略；Cancel 长按回菜单
          评判后提示停 1.0 秒（只改写第 3 行），判定后 150ms 内忽略重复按键，
          之后任意键立即结束提示
@@ -135,8 +135,9 @@ SUMMARY  已答/掌握/正确率 + “OK: 重测 X: 菜单”
 ```
 
 按键映射（与丝印）：**KEY1=P1.3=UP / KEY2=P1.2=DOWN / KEY3=P1.1=OK / KEY4=P1.0=Cancel**。
-X/V 的动作在 `main.c` 的 `SCREEN_WORD` 分支里：OK 走 `judge(false)`/`error_judge(false)`，
-Cancel 走 `judge(true)`/`error_judge(true)`；想换回来只需交换这两个调用。
+X/V 的动作在 `main.c` 的 `SCREEN_WORD` 分支里：当前 OK 走 `judge(true)`/`error_judge(true)`
+（V：掌握/消灭），Cancel 走 `judge(false)`/`error_judge(false)`（X：记错/保留）；
+想互换只需交换这两个调用并同步 `UI_HINT_*` 文案。
 
 **错词本判定后的状态复位**：`error_judge()` 两个分支都必须把 `revealed` 置 0。否则
 判定完直接显示“已翻面”的下一个词，此时短按 Cancel 会变成“保留”，看起来像卡在错词本
@@ -398,3 +399,25 @@ ST7920 把高阻输入判为高电平 → 进入**并口模式**，串行帧被�
 V0 对比度、`/RST`(脚 17) 是否被拉高。软件侧现在与说明书一致：上电 >40ms → XRESET
 低→高 → 30H/30H/0CH/01H/06H 各自满足 >100µs/>37µs/>100µs/>10ms，且每字节
 `SETB CS … CLR CS`（`LCD_CS_PULSE_PER_BYTE=0` 可切回常高）。
+
+## 19. 时间常量集中管理（`inc/timing.h`）
+
+所有等待时间按“改了会不会坏”分层，写死数字不再散落在各模块：
+
+| 层 | 宏 | 值 | 依据 / 风险 |
+| :--- | :--- | :--- | :--- |
+| **1. LCD 控制器**（不可缩短） | `LCD_POWER_ON_MS` | 40 | 说明书 5.5：上电到复位释放 >40ms |
+| | `LCD_RESET_LOW_MS` | 2 | RST# 低脉冲宽度 |
+| | `LCD_RESET_WAIT_MS` | 1 | 释放后 >100µs 才发第一条指令 |
+| | `LCD_INIT_WAIT_MS` | 1 | 初始化指令之间 >100µs / >37µs |
+| | `LCD_CLEAR_WAIT_MS` | 10 | 0x01 清屏 >10ms |
+| | `LCD_CMD_WAIT_US` | 72 | 指令执行时间（清屏 1.6ms 单独处理） |
+| | `LCD_BYTE_WAIT_MS` | 2 | 说明书 7.4 示例的字节间隔（仅联调镜像使用） |
+| **2. 按键**（10ms tick） | `KEY_DEBOUNCE_MS` / `KEY_LONG_PRESS_MS` | 20 / 800 | 消抖 / 长按阈值 |
+| **3. UI 提示**（可调手感） | `UI_FEEDBACK_TICKS` | 100 (1.0s) | 已掌握/已记错/已移除/已保留 |
+| | `UI_MESSAGE_TICKS` | 150 (1.5s) | 已清空/词库为空/保存失败/已中止 |
+| | `UI_INPUT_LOCK_TICKS` | 15 (150ms) | 判定后防误触 |
+| **4. 联调镜像** | `TEST_FEEDBACK_TICKS` / `TEST_MESSAGE_TICKS` / `TEST_LOCK_TICKS` | 3 / 10 / 1 | 只给 `make sim` 的 s51 脚本加速 |
+| | `TEST_PHASE_MS` / `TEST_KEY_POLL_MS` | 1000 / 100 | pantest 相位、uarttest 按键轮询 |
+
+`make sim` 通过 `-DWORD_TESTER_FAST_TIMING` 选用第 4 层，`make` 与 `make simlcd` 都用真实时长。
