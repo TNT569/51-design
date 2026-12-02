@@ -62,7 +62,12 @@ class SerialLink:
             import serial
         except ImportError:
             raise SystemExit("pyserial is required for --port: pip install pyserial")
-        self.port = serial.Serial(port, baud, timeout=timeout)
+        try:
+            self.port = serial.Serial(port, baud, timeout=timeout)
+        except serial.SerialException as error:
+            raise SystemExit(f"cannot open {port}: {error}\n"
+                             "(check the port name, the USB-TTL driver and that no "
+                             "other program holds the port)")
 
     def write(self, data):
         self.port.write(data)
