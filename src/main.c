@@ -356,6 +356,7 @@ static void error_judge(bool remove) {
     if (position >= errors_count()) {
       position = 0;
     }
+    revealed = false;
     show_overlay(UI_MSG_REMOVED, FEEDBACK_TICKS);
     return;
   }
@@ -368,6 +369,7 @@ static void error_judge(bool remove) {
   if (position >= errors_count()) {
     position = 0;
   }
+  revealed = false;
   show_overlay(UI_MSG_KEPT, FEEDBACK_TICKS);
 }
 
@@ -443,23 +445,25 @@ static void handle_key(KeyEvent event) {
       if (event == KEY_OK || event == KEY_OK_LONG) {
         revealed = true;
         draw_screen();
-      } else if (event == KEY_CANCEL) {
+      } else if (event == KEY_CANCEL || event == KEY_CANCEL_LONG) {
         screen = SCREEN_MENU;
         draw_screen();
       } else if (event == KEY_UP || event == KEY_DOWN) {
         move_word(event == KEY_UP ? -1 : 1);
       }
     } else if (event == KEY_OK) {
-      if (list_errors) {
-        error_judge(true);
-      } else {
-        judge(true);
-      }
-    } else if (event == KEY_CANCEL) {
+      /* X: "I do not know it" / keep it in the error book. */
       if (list_errors) {
         error_judge(false);
       } else {
         judge(false);
+      }
+    } else if (event == KEY_CANCEL) {
+      /* V: mastered / remove it from the error book. */
+      if (list_errors) {
+        error_judge(true);
+      } else {
+        judge(true);
       }
     } else if (event == KEY_CANCEL_LONG) {
       screen = SCREEN_MENU;

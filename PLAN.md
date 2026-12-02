@@ -123,14 +123,24 @@ python3 tools/check_sim_ui.py          # s51 端到端 UI 校验
 
 ```
 MENU     上下选 4 项，OK 进入，Cancel 无效（无电池、无休眠）
-WORD     revealed=0：词 + 词性 + [OK看释义]；上下切词
-         revealed=1：词 + 释义 + X记错/V掌握；错词本用 X保留/V消灭
-         上下在 revealed 时忽略；Cancel 短按回菜单
-         评判后提示停 1.0 秒（只改写第 3 行，下面的词不用等），
-         判定后 150ms 内忽略重复按键，之后任意键立即结束提示
+WORD     revealed=0：词 + 词性 + [按OK看释义]；上下切词；Cancel（短/长）回菜单
+         revealed=1：词 + 释义 + “OK记错 CAN掌握”／错词本“OK保留 CAN消灭”
+                   OK   = X（记错 / 保留）
+                   Cancel = V（掌握 / 消灭）
+         上下在 revealed 时忽略；Cancel 长按回菜单
+         评判后提示停 1.0 秒（只改写第 3 行），判定后 150ms 内忽略重复按键，
+         之后任意键立即结束提示
 IMPORT   串口接收，Cancel 中止并回菜单
-SUMMARY  已答/掌握/正确率 + “OK:重测 X:菜单”
+SUMMARY  已答/掌握/正确率 + “OK: 重测 X: 菜单”
 ```
+
+按键映射（与丝印）：**KEY1=P1.3=UP / KEY2=P1.2=DOWN / KEY3=P1.1=OK / KEY4=P1.0=Cancel**。
+X/V 的动作在 `main.c` 的 `SCREEN_WORD` 分支里：OK 走 `judge(false)`/`error_judge(false)`，
+Cancel 走 `judge(true)`/`error_judge(true)`；想换回来只需交换这两个调用。
+
+**错词本判定后的状态复位**：`error_judge()` 两个分支都必须把 `revealed` 置 0。否则
+判定完直接显示“已翻面”的下一个词，此时短按 Cancel 会变成“保留”，看起来像卡在错词本
+回不到正常模式。
 
 - 一轮评完自动进入 SUMMARY（硬性要求保留）。
 - 提示时长：评判类（已掌握/已记错/已移除/已保留）**1.0 s**；信息类
