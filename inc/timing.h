@@ -3,10 +3,10 @@
 
 /* All waiting times live here, grouped by how dangerous it is to change them.
  *
- *   section 1  LCD controller timing  - from the HS12864-15C datasheet
- * (20150625) chapters 5.5 and 7.4. Never shorten. section 2  key scanning - 10
- * ms system tick based section 3  UI prompts             - tunable by feel
- *   section 4  bring-up test images   - only the diagnostic firmwares
+ *   section 1  LCD controller timing - datasheet HS12864-15C (20150625)
+ *              chapters 5.5 and 7.4, never shorten
+ *   section 2  key scanning          - 10 ms system tick based
+ *   section 3  UI prompts            - tunable by feel
  */
 
 /* --- 1. LCD controller: datasheet values, do not shorten ------------------ */
@@ -17,7 +17,6 @@
 #define LCD_INIT_WAIT_MS 1u   /* > 100 us / > 37 us between init commands */
 #define LCD_CLEAR_WAIT_MS 10u /* > 10 ms after 0x01 (clear display)      */
 #define LCD_CMD_WAIT_US 72u   /* instruction execution time (1.6 ms clear)*/
-#define LCD_BYTE_WAIT_MS 2u   /* datasheet serial sample: 2 ms per byte  */
 
 /* --- 2. Keys: 10 ms Timer0 tick ------------------------------------------ */
 
@@ -32,13 +31,5 @@
 #define UI_MESSAGE_TICKS 30u  /* 1.5 s: cleared / empty / save failed ... */
 #define UI_INPUT_LOCK_TICKS                                                    \
   15u /* 150 ms: swallow a double press after a judgement */
-
-/* --- 4. Bring-up images only --------------------------------------------- */
-
-#define TEST_FEEDBACK_TICKS 3u /* 30 ms, keeps the s51 script fast        */
-#define TEST_MESSAGE_TICKS 10u /* 100 ms                                   */
-#define TEST_LOCK_TICKS 1u
-#define TEST_PHASE_MS 1000u   /* pantest black/blank alternation period   */
-#define TEST_KEY_POLL_MS 100u /* uarttest key polling interval            */
 
 #endif

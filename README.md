@@ -1,135 +1,142 @@
 # 单词记忆器（STC89C52RC + HS12864-15C）
 
-基于 8051 的便携单词记忆器：4 行中文界面、4 按键、错题本、掉电保存、串口导入词库。
-全部代码用 SDCC 编译，固件 8069 B / 8192 B。
+基于 8051 架构的便携式单词记忆器，支持 4 行 GB2312 中文显示、4 按键交互、错题本管理、掉电状态保存及串口词库导入。全部固件使用 SDCC 编译，主目标固件体积为 **8069 B / 8192 B**。
 
-- 特性：4 行中文（GB2312）界面 / 4 按键 / 错题本 / 掉电保存错题与当前词库 /
-  串口导入（可回滚）/ 8192B Flash 内实现
-- 开发/验收计划：[PLAN.md](PLAN.md)
-- UI 与驱动的硬性要求：[SPEC.12864.md](SPEC.12864.md)
-- 旧 LCD1602 版本存档：[PLAN.1602.md](PLAN.1602.md)
+- 核心特性：4 行中文（GB2312）界面 / 4 独立按键 / 错题本 / 掉电保存错题与当前词库 / 串口导入（支持回滚） / 8 KB Flash 内实现
+- UI 与驱动硬性规范：[SPEC.12864.md](SPEC.12864.md)
 
 ---
 
-## 1. 硬件框图
+## 1. 硬件架构与接线规范
 
-```
+### 1.1 系统框图
+
+```text
                   +--------------------------------------------+
-   11.0592 MHz -->| XTAL1 / XTAL2                             |
+   11.0592 MHz -->| XTAL1 / XTAL2                              |
                   |                                            |
-   KEY1 (上) ---->| P1.3                                       |
-   KEY2 --------->| P1.2          STC89C52RC                   |
-   KEY3 (OK) ---->| P1.1     (AT89C52 兼容，见 §8)              |
-   KEY4 (下) ---->| P1.0                                       |
+   KEY1 (UP) ---->| P1.3                                       |
+   KEY2 (DOWN) -->| P1.2          STC89C52RC                   |
+   KEY3 (OK) ---->| P1.1     (仅基础显示与按键逻辑兼容         |
+   KEY4 (CANCEL) >| P1.0      AT89C52，详见第 8 节)            |
                   |                                            |
-                  | P3.2 (CS)  ----+                          |
-                  | P3.3 (SID) ----+                          |
+                  | P3.2 (CS)  ----+                           |
+                  | P3.3 (SID) ----+                           |
                   | P3.4 (SCLK) ---+----> HS12864-15C          |
-                  | P3.5 (RST#) ---+      ST7920 / 128x64 点阵   |
-                  |                        内置 GB2312 字库      |
+                  | P3.5 (RST#) ---+      ST7920 / 128x64 点阵 |
+                  |                        内置 GB2312 字库    |
                   |                                            |
-                  | P3.0 RXD <---------- USB-TTL TX             |
-                  | P3.1 TXD ----------> USB-TTL RX             |
+                  | P3.0 RXD <---------- USB-TTL TX            |
+                  | P3.1 TXD ----------> USB-TTL RX            |
                   |                                            |
-                  | 片内 4KB EEPROM  0x2000-0x2FFF             |
+                  | 片内 4 KB EEPROM  0x2000–0x2FFF            |
                   +--------------------------------------------+
 ```
 
-模块侧接线（HS12864-15C，串行模式）：
+### 1.2 HS12864-15C 模块接线（串行模式）
 
-| 模块脚 | 名称 | 接到 |
-| :-- | :--- | :--- |
-| 1 / 2 | VSS / VDD | GND / VCC(5V) |
-| 3 | V0 | 对比度（必须调，悬空多半没字） |
-| **5** | **RS(CS)** | **P3.2**（高有效，每个字节脉冲一次） |
-| **6** | **R/W(SID)** | **P3.3** |
-| **7** | **E(SCLK)** | **P3.4** |
-| 8–14 | DB0–DB7 | 悬空（串行模式） |
-| **15** | **PSB** | **必须真的接 GND**（悬空＝并口模式，屏只显示底色） |
-| 16 / 18 | NC | 悬空 |
-| **17** | **RST#** | **P3.5**（低有效，初始化时低脉冲 2 ms） |
-| 19 / 20 | LEDA / LEDK | VCC / 100Ω → GND |
+| 模块引脚 | 引脚名称 | 连接目标 | 硬件要求与电气说明 |
+| :--- | :--- | :--- | :--- |
+| 1 / 2 | VSS / VDD | GND / VCC (5V) | 电源输入 |
+| 3 | V0 | 对比度调节端 | **必须接入并调节至合适电压**；悬空时屏幕无字符显示 |
+| **5** | **RS (CS)** | **P3.2** | 高电平有效，每发送 1 字节产生 1 次脉冲 |
+| **6** | **R/W (SID)** | **P3.3** | 串行数据输入 |
+| **7** | **E (SCLK)** | **P3.4** | 串行时钟 |
+| 8–14 | DB0–DB7 | 悬空 | 串行模式下不使用并行数据线 |
+| **15** | **PSB** | **GND** | **必须可靠接地**；悬空将进入并口模式，屏幕仅显示底色 |
+| 16 / 18 | NC | 悬空 | 空脚 |
+| **17** | **RST#** | **P3.5** | 低电平有效；初始化阶段输出 2 ms 低脉冲 |
+| 19 / 20 | LEDA / LEDK | VCC / 100Ω → GND | 背光电源与限流电阻 |
 
-按键：四个开关另一端全部接 GND，靠 P1 内部弱上拉，低有效。
+### 1.3 按键定义
 
-| 丝印 | MCU | 功能 |
-| :-- | :-- | :-- |
-| KEY1（上） | P1.3 | UP / 上一个 |
-| KEY2 | P1.2 | DOWN / 下一个 |
-| KEY3 | P1.1 | OK = V（掌握 / 消灭）、翻面 |
-| KEY4（下） | P1.0 | Cancel = X（记错 / 保留）、返回（长按回主菜单） |
+4 个按键均为独立开关，一端接对应 P1 引脚，另一端统一接 GND，依靠 P1 内部弱上拉输入，**低电平有效**。
+
+| 按键 | MCU 引脚 | 功能定义 |
+| :--- | :--- | :--- |
+| KEY1 | P1.3 | UP / 上一项 |
+| KEY2 | P1.2 | DOWN / 下一项 |
+| KEY3 | P1.1 | OK = `V`（掌握 / 消灭）、翻面 |
+| KEY4 | P1.0 | Cancel = `X`（记错 / 保留）、返回（长按回主菜单） |
 
 ---
 
-## 2. 软件框图
+## 2. 软件架构
 
-```
+### 2.1 分层结构
+
+```text
  应用层     main.c
-            4 态 FSM / 行缓冲 / 1s 提示 / 按键分发 / 150ms 防误触
+            4 态 FSM / 行缓冲 / 提示定时器 / 按键分发 / 150 ms 防误触
             |
  显示链路   display.c  ---->  lcd12864.c  ---->  HS12864-15C
-            4x16 行缓存       三线 24bit 帧       ST7920
-            只刷变化行        CS 每字节脉冲       行地址 0x80/0x90/0x88/0x98
-            全角补空格        复位/上电时序
+            4x16 行缓存       三线 24-bit 帧     ST7920 控制器
+            差异行刷新        CS 逐字节脉冲      行地址 0x80/0x90/0x88/0x98
+            全角偶对齐补空格  上电与复位时序
             |
  输入链路   key.c  ---->  timer.c
-            4 键消抖 20ms    Timer0 10ms tick（长按 800ms）
-            短按/长按        Timer1 精确 delay（LCD 时序用）
+            4 键 20 ms 消抖  Timer0: 10 ms tick（长按判定 800 ms）
+            短按 / 长按识别  Timer1: LCD 精确延时
             |
  业务层     vocab.c  ---->  error_log.c  ---->  eeprom_record.c  ---->  iap_eeprom.c
-            双 Bank          12B 状态记录       reserve+payload+commit   片内 4KB
-            按位置评分       位图 + bank + count  （掉电半条记录被跳过）    EEPROM
-            错词本/删除      双扇区滚动
+            双 Bank 管理     12 B 状态记录      reserve+payload+commit   片内 4 KB
+            按位置评分       位图 + bank + count （自动跳过掉电半条记录） EEPROM 驱动
+            错词本与删除     双扇区滚动写入
             |
  导入链路   serial_vocab.c  ---->  uart.c
-            A5 帧 + 顺序校验      Timer2 9600 8N1
-            停等 ACK / NAK         RX 环形缓冲（中断）+ TX 轮询
+            A5 帧解析与顺序校验   Timer2: 9600 8N1
+            停等 ACK / NAK 应答   RX 中断环形缓冲 + TX 轮询
 ```
 
-横切模块：`timing.h`（所有等待时间分层）、`memspace.h`（缓冲放 XRAM 还是 idata）。
+横切公共头文件：
+- `timing.h`：统一定义各层等待与超时参数。
+- `memspace.h`：按编译目标配置缓冲区存储空间（XRAM 或 `idata`）。
 
-| 模块 | 职责 | 刻意不做 |
+### 2.2 模块职责边界
+
+| 模块 | 核心职责 | 明确排除的职责 |
 | :--- | :--- | :--- |
-| `display.c` | 行缓存、差异刷新、按列补空格（全角必须偶地址） | 不做排版/分页 |
-| `lcd12864.c` | 24 位串行帧、CS 每字节脉冲、行地址表、上电时序 | 不认识中文 |
-| `vocab.c` | 双 Bank、按位置评分、错词本 | 不碰引脚 |
-| `error_log.c` | 状态记录：错题位图 + 当前 bank + 词数 | 不存词库 |
-| `serial_vocab.c` | 帧解析、顺序校验、ACK/NAK | 不做 CSV/编码 |
+| `display.c` | 维护 4×16 行缓存、差异刷新、按列补空格（保证全角字符位于偶 DDRAM 地址） | 不负责排版逻辑与分页 |
+| `lcd12864.c` | 24 位串行帧发送、CS 逐字节脉冲、行地址映射、上电复位时序 | 不处理字符编码 |
+| `vocab.c` | 双 Bank 词库切换、按索引位置评分、错词本增删 | 不直接操作硬件引脚 |
+| `error_log.c` | 持久化状态记录（错题位图 + 当前 Bank + 词数） | 不存储词库正文 |
+| `serial_vocab.c` | 二进制帧解析、序号连续性校验、ACK/NAK 响应 | 不处理 CSV 解析与编码转换 |
 
-## 3. 界面状态机（4 态）
+---
 
-```
+## 3. 界面状态机与交互规范
+
+### 3.1 四态状态机流转
+
+```text
                      MENU
         >1.每日背词   2.重点错词(nn)   3.热词库导入   4.清空错词本
           |                |                |              |
       OK  |            OK  |            OK  |          OK  |
           v                v                v              v
-      +--------+      +--------+      +--------+   清空错题本
-      |  WORD  |      |  WORD  |      | IMPORT |   + 1.5s 提示
-      |  每日  |      | 错词本 |      | 等待/  |   （留在 MENU）
+      +--------+      +--------+      +--------+     清空错词本并
+      |  WORD  |      |  WORD  |      | IMPORT |     显示 1.5 s 提示
+      |  每日  |      | 错词本 |      | 等待/  |     （保持在 MENU）
       +---+----+      +---+----+      | 接收   |
-          |                |           +---+----+
+          |                |          +----+---+
           |                |               |
           | OK=V 掌握      | OK=V 消灭     | Cancel 中止
           | Cancel=X 记错  | Cancel=X 保留 |
           |                |               v
           |                |             MENU
           +--------+-------+
-                   |  全部评完
+                   | 全部评完
                    v
               +----------+
               | SUMMARY  |  已答 / 掌握 / 正确率
               +----+-----+
-                   | OK -> 重测本轮（回到 WORD）
-                   | Cancel -> MENU
-
-  WORD 未翻面：Cancel（短/长）直接回 MENU
-  WORD 翻面后：上下键忽略；Cancel 长按回 MENU
+                   | OK     -> 重测本轮（回到 WORD）
+                   | Cancel -> 返回 MENU
 ```
 
-屏面排布（16 字节/行）：
+### 3.2 屏幕布局（每行 16 字节）
 
-```
+```text
  [001/010] 普通        [001/010] v.          [ 错词01/01]
  abandon               abandon               accurate
  v.                    放弃, 遗弃           准确的, 精确
@@ -137,151 +144,155 @@
      未翻面                 翻面后               错词本
 ```
 
-按键语义（与 §1 表一致）：
+### 3.3 按键语义与防误触规则
 
-| 场景 | OK（P1.1 / KEY3） | Cancel（P1.0 / KEY4） |
-| :--- | :--- | :--- |
-| 菜单 | 进入 | — |
-| 未翻面 | 翻面看释义 | 回主菜单（长按亦可） |
-| 背词翻面后 | **V 掌握** | **X 记错** |
-| 错词本翻面后 | **V 消灭** | **X 保留** |
-| 结算页 | 重测本轮 | 回主菜单 |
+| 当前页面 / 状态 | OK (P1.1) | Cancel (P1.0) | UP / DOWN (P1.3 / P1.2) |
+| :--- | :--- | :--- | :--- |
+| **MENU** | 进入选中功能 | 无操作 | 移动菜单光标 |
+| **WORD（未翻面）** | 翻面显示释义 | 直接返回主菜单（短按/长按均有效） | 上一词 / 下一词 |
+| **WORD（每日，翻面后）** | **V 掌握** | **X 记错**（长按直接回主菜单） | 忽略输入 |
+| **WORD（错词本，翻面后）** | **V 消灭** | **X 保留**（长按直接回主菜单） | 忽略输入 |
+| **SUMMARY** | 重测本轮 | 返回主菜单 | 忽略输入 |
+| **IMPORT** | 无操作 | 中止导入并返回主菜单 | 忽略输入 |
 
-评判后提示 1.0 s（信息类 1.5 s），只改写第 3 行；判定后 150 ms 内忽略重复按键，
-之后任意键立即收起提示并执行。
+提示与按键防抖时序：
+- 评判操作后第 3 行显示结果提示 **0.3 s**；信息类操作（如清空错词本）显示提示 **0.3 s**。提示期间仅刷新第 3 行。
+- 每次判定生效后的 **150 ms** 内忽略所有按键输入（防误触）；150 ms 后按下任意键将立即收起提示并执行对应按键操作。
 
 ---
 
-## 4. EEPROM 布局（4 KB = 8 扇区）
+## 4. EEPROM 存储布局（4 KB = 8 扇区）
 
-```
+STC89C52RC 片内 EEPROM 起始地址为 `0x2000`，共 8 个 512 B 扇区：
+
+```text
         +----------------------------------+
- 0x2000 | 状态日志 A   512B                |  12B/槽 × 42 槽
+ 0x2000 | 状态日志 A   512 B               |  12 B/槽 × 42 槽
         +----------------------------------+
- 0x2200 | 状态日志 B   512B                |  双扇区滚动，取 seq 最新
+ 0x2200 | 状态日志 B   512 B               |  双扇区滚动擦写，按最大 seq 恢复
         +----------------------------------+
- 0x2400 | 词库 Bank0   1536B               |  36B/槽，14 槽/扇区 = 42 物理槽
+ 0x2400 | 词库 Bank0   1536 B              |  36 B/槽，14 槽/扇区 = 42 物理槽
  0x2600 |                                  |
  0x2800 |                                  |
         +----------------------------------+
- 0x2A00 | 词库 Bank1   1536B               |  导入时写这里，END 才切换
-        |                                  |
+ 0x2A00 | 词库 Bank1   1536 B              |  与 Bank0 互为活动/备份区，
+ 0x2C00 |                                  |  导入时写非活动区，END 提交后切换
  0x2E00 |                                  |
         +----------------------------------+
- 0x3000   （4KB 结束）
+ 0x3000   （4 KB 结束）
 ```
 
-容量：内置 10 词 + 动态 38 词 = 48（= 错题位图容量）。
-释义上限 12 字节（6 个汉字），一屏一行，不分页。
+词库容量与字段限制：
+- 词库总容量上限：**48 词**（内置固化 10 词 + EEPROM 动态词库上限 38 词），与 48-bit 错题位图容量严格一致。
+- 词条释义上限：**12 字节**（最多 6 个汉字），单行显示，不分页。
 
 ---
 
-## 5. 串口导入
+## 5. 串口词库导入协议
 
-```
+### 5.1 协议流程（9600 bps, 8N1, 停等协议）
+
+```text
  PC: tools/vocab_import.py                        设备: serial_vocab.c
  -------------------------                        ----------------------
- A5 02 02 0A 00            --------------->     擦除非活动 Bank (3 扇区)
+ A5 02 02 0A 00            --------------->     BEGIN：擦除非活动 Bank（3 扇区）
                            <---------------     06 (ACK)
- A5 03 24 00 00 <34B词>    --------------->     写一条 36B 记录
-                           <---------------     06
- A5 03 24 01 00 <34B词>    --------------->     ...
- A5 03 24 ...              ...
- A5 04 00                  --------------->     追加状态记录 bank+count
-                           <---------------     06 (提交完成)
+ A5 03 24 00 00 <34B词>    --------------->     RECORD 0：写入 1 条 36 B 记录
+                           <---------------     06 (ACK)
+ A5 03 24 01 00 <34B词>    --------------->     RECORD 1：写入 1 条 36 B 记录
+                           <---------------     06 (ACK)
+ ...                                            ...
+ A5 04 00                  --------------->     END：追加状态记录（更新 bank 与 count）
+                           <---------------     06 (ACK，提交完成)
 ```
 
-- `RECORD` 的 index 必须等于已收条数（顺序错 → NAK `T`）；`END` 必须收满 → 否则 NAK `T`。
-- 应答：`06` ACK；`15` + 原因码（`F` 格式 / `N` 空间 / `S` 保存失败 / `T` 序号 / `A` 未开始）。
-- 全程写非活动 Bank，`END` 才提交：**ABORT / 超时 / 掉电都不会破坏旧词库**。
-- 设备只在与 PC 通信的「3.热词库导入」界面轮询 UART：
-  **先让屏上出现“等待连接”，再运行工具**（工具对 BEGIN 最多尝试 4 次）。
+### 5.2 校验规则、应答码与异常安全性
+
+- **顺序与完整性校验**：`RECORD` 帧携带的 index 必须严格等于设备当前已接收词条数，否则返回 NAK(`T`)；`END` 帧校验已收条数必须等于 `BEGIN` 声明的总数，否则返回 NAK(`T`)。
+- **应答帧格式**：
+  - `0x06`：ACK（成功）
+  - `0x15` + 1 字节原因码：NAK（`F` 格式错误 / `N` 空间不足 / `S` EEPROM 写入失败 / `T` 序号或总条数不匹配 / `A` 设备未处于导入状态）
+- **掉电与中止保护**：导入全过程仅擦写**非活动 Bank**，直到 `END` 帧校验通过并写入新状态日志后才切换活动 Bank。任何阶段的 `ABORT`、通信超时或掉电均不会破坏原有生效词库。
+
+### 5.3 操作步骤
+
+1. 操作设备进入 **「3.热词库导入」** 界面（设备仅在此界面下轮询 UART），确认屏幕已显示“等待连接”。
+2. 在 PC 端执行导入命令（PC 工具对 `BEGIN` 帧最多尝试发送 4 次）：
 
 ```bash
-# 设备：菜单 -> 3.热词库导入
-python3 tools/vocab_import.py --port /dev/ttyUSB0 data/vocab.csv   # Windows: COM3
-
-# 离线检查帧 / 用固件同一份解析器回放
-python3 tools/vocab_import.py --dry-run /tmp/frames.bin
-make framecheck
+# Linux / macOS 示例（Windows 请将端口替换为如 COM3）
+python3 tools/vocab_import.py --port /dev/ttyUSB0 data/vocab.csv
 ```
 
 ---
 
-## 6. 构建与烧写
+## 6. 构建、测试与烧写
+
+### 6.1 工具链依赖
+
+- 编译器：SDCC 4.x
+- 构建工具：GNU make
+- 脚本环境：Python 3（生成头文件与串口导入工具），`pyserial`（串口导入用）
+
+### 6.2 常用构建与验证命令
 
 ```bash
-make                 # build/main.hex      真机（STC89C52RC，IAP+UART+XRAM）
-make sim             # build/sim/main.hex  仅 UI 逻辑，帧缓存 stub，供 s51 脚本
-make simlcd          # build/simlcd/main.hex 真 SPI + 无 XRAM + 真提示时长（AT89C52/Proteus）
+make                 # 生成 build/main.hex（STC89C52RC 真机：IAP + UART + XRAM）
+make sim             # 生成 build/sim/main.hex（AT89C52 阉割版：真 SPI、无 XRAM、无 EEPROM/串口）
 
-make lcdtest         # 点屏 + P1=0xNN 按键读数（950B）
-make uarttest        # 9600 串口诊断 + 8 种接口组合扫描（1754B）
-make pantest         # ASCII + GB2312 黑方块/清屏交替（893B）
-
-make vocab           # data/vocab.csv  -> inc/vocab_builtin.h（纯 ASCII \xNN）
-make ui              # data/ui_text.utf8.h -> inc/ui_text.h（GB2312）
-make check-generated # 生成物是否与数据源一致
-make check-encoding  # 源码编码守卫（非 UTF-8 必须是合法 GB2312）
-make hosttest        # 主机上跑导入协议 + 双 Bank 提交
-make framecheck      # 用主机回放 vocab_import.py 生成的帧（FRAMES=... 指定文件）
-
-python3 tools/check_sim_ui.py   # s51 端到端校验 18 屏
+make vocab           # 由 data/vocab.csv 生成 inc/vocab_builtin.h（纯 ASCII \xNN 转义）
+make ui              # 由 data/ui_text.utf8.h 生成 inc/ui_text.h（GB2312 编码）
+make check-generated # 校验生成头文件与数据源是否一致
+make check-encoding  # 源码编码检查（非 UTF-8 文件必须为合法 GB2312）
 ```
 
-烧写用 STC-ISP 或 `stcflash.py`/`stcgal`（需冷启动）：
+### 6.3 烧写
+
+- 烧写工具：STC-ISP，或命令行的 `stcgal`（烧写时按提示冷启动单片机）：
 
 ```bash
-python3 tools/stcflash.py -p /dev/ttyUSB0 build/main.hex
-```
-
-换 16K/32K 的 RD+ 芯片：`make CODE_SIZE=16384 EEPROM_BASE=0x4000`（EEPROM 基址随程序空间末尾移动）。
-
-工具链：SDCC 4.x、GNU make、Python 3（重新生成头文件/运行工具时需要）、
-pyserial（串口导入用）。
-
----
-
-## 7. 目录
-
-```
-inc/     common.h(引脚/键位)  timing.h(所有等待)  memspace.h(XRAM/idata)
-         lcd12864.h display.h key.h vocab.h error_log.h serial_vocab.h
-         timer.h uart.h reg52.h
-         ui_text.h(GB2312生成物) vocab_builtin.h(ASCII生成物)
-src/     main.c(FSM) lcd12864.c display.c key.c vocab.c error_log.c
-         serial_vocab.c eeprom_record.c iap_eeprom.c uart.c timer.c
-data/    vocab.csv(UTF-8 词表)  ui_text.utf8.h(UTF-8 文案)
-tools/   vocab_gen.py ui_gen.py vocab_import.py check_encoding.py
-         check_sim_ui.py host_protocol_test.c host_frames.c host_stubs.c
-         lcdtest_main.c uarttest_main.c pantest_main.c stcflash.py
+stcgal -P stc89 -p /dev/ttyUSB0 build/main.hex
 ```
 
 ---
 
-## 8. 资源与限制
+## 7. 源码目录结构
 
-| 目标 | ROM | XRAM | 说明 |
+```text
+inc/     common.h (引脚/键位定义)    timing.h (全系统时序参数)   memspace.h (XRAM/idata 映射)
+         lcd12864.h  display.h  key.h  vocab.h  error_log.h  serial_vocab.h
+         timer.h  uart.h  reg52.h
+         ui_text.h (GB2312 生成物)     vocab_builtin.h (ASCII 转义生成物)
+src/     main.c (状态机)  lcd12864.c  display.c  key.c  vocab.c  error_log.c
+         serial_vocab.c  eeprom_record.c  iap_eeprom.c  uart.c  timer.c
+data/    vocab.csv (UTF-8 原始词表)    ui_text.utf8.h (UTF-8 原始界面文案)
+tools/   vocab_gen.py  ui_gen.py  vocab_import.py  check_encoding.py
+```
+
+---
+
+## 8. 资源占用、硬性限制与排查指南
+
+### 8.1 存储资源占用
+
+| 构建目标 | ROM (Code) | XRAM | 说明 |
 | :--- | ---: | ---: | :--- |
-| `make` | 8069 / 8192 | 193 / 256 | 余 123 B，加功能前先瘦身 |
-| `make sim` | 5102 / 8192 | 153 / 256 | 快提示档，供脚本 |
-| `make simlcd` | 4885 / 8192 | **0** | AT89C52 无 MOVX RAM |
-| `make lcdtest` | 950 | 0 | |
-| `make uarttest` | 1754 | 0 | |
-| `make pantest` | 893 | 0 | |
+| `make` | 8069 / 8192 B | 193 / 256 B | Flash 剩余 **123 B**；新增功能前需先裁剪现有代码 |
+| `make sim` | 4885 / 8192 B | **0 B** | AT89C52 阉割版：无 MOVX RAM、无 EEPROM/串口，延时时长与真机一致 |
 
-硬限制：
+### 8.2 硬性硬件与驱动限制
 
-- **AT89C52 没有片内 EEPROM，也没有 MOVX 内存**：只能跑 `simlcd`（无掉电保存/导入），
-  或换 STC89C52RC。STC 的 4 KB EEPROM 在 `0x2000–0x2FFF`。
-- ST7920 文本模式行地址是 `0x80 / 0x90 / 0x88 / 0x98`（不是 `0xA0/0xB0`）。
-- **全角字符必须落在偶 DDRAM 地址**，`display_row_bytes()` 会自动补一个空格。
-- 串口导入时设备必须停在「3.热词库导入」界面。
+1. **MCU 选型限制**：AT89C52 无片内 EEPROM 且无片内扩展 XRAM（MOVX），只能运行 `make sim` 这套阉割镜像（无掉电保存、无串口导入）；完整功能必须使用 STC89C52RC（片内 EEPROM 位于 `0x2000–0x2FFF`）。
+2. **ST7920 行地址映射**：文本模式 4 行起始 DDRAM 地址固定为 `0x80`、`0x90`、`0x88`、`0x98`（非 `0xA0`/`0xB0`）。
+3. **GB2312 地址对齐**：全角汉字必须写入偶数 DDRAM 列地址；`display_row_bytes()` 在奇地址处会自动插入 1 个半角空格对齐。
+4. **UART 轮询时机**：设备仅在「3.热词库导入」界面接收串口指令，其余界面不响应串口数据。
 
-排障顺序（真机点不亮时）：
+### 8.3 真机无显示故障排查顺序
 
-1. **PSB 是否真的接 GND**（万用表量模块脚 15 对地）——悬空会被判成并口，只显示底色；
-2. V0 对比度是否调过；
-3. `/RST`（脚 17）是否被拉高、`PSB`/`V0` 是否焊好；
-4. 烧的是不是 `build/main.hex`（`build/sim/main.hex` 不驱动引脚）；
-5. `make lcdtest` 看 `P1=0xNN` 验证按键、`make pantest` 看黑块/空白是否交替。
+当烧录后屏幕无内容显示时，按以下顺序逐项排查：
+
+1. **检查 PSB 接地**：使用万用表测量模块脚 15（PSB）对 GND 是否导通；悬空将被识别为并口模式，导致屏幕仅显示底色。
+2. **检查 V0 对比度**：测量并调节模块脚 3（V0）电压，确认对比度处于可见区间。
+3. **检查复位与虚焊**：确认 RST#（脚 17）在初始化完成后保持高电平，并排查 PSB、V0 及电源引脚是否存在虚焊。
+4. **核对固件版本**：确认烧录文件为 `build/main.hex`——`build/sim/main.hex` 是 AT89C52 阉割版，没有 EEPROM/串口，别拿它判故障。
+5. **判断是屏还是码**：换成 `make sim` 产物在 Proteus 里跑同一块屏的模型；仿真能显示而真机不能，问题就在接线（PSB/V0/RST#）；两边都不能，才是驱动或时序。

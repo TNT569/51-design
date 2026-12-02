@@ -51,7 +51,7 @@ Cancel:中止退出
 【驱动与格式化要求】
 请给出以下接口设计或伪代码：
 - lcd_write_cmd / lcd_write_data，三线同步串行正确时序，固定延时；
-- lcd_set_line(row) 使用行地址 0x80/0x90/0x88/0x98；（原文写 0xA0/0xB0 有误：文本模式第 3/4 行是 0x88/0x98，见 PLAN §12）
+- lcd_set_line(row) 使用行地址 0x80/0x90/0x88/0x98（文本模式第 3/4 行是 0x88/0x98，0xA0/0xB0 是图形 RAM）
 - lcd_write_line(row, const char *gb2312_text)，内部按半角 1/汉字 2 计算宽度，安全截断，补空格到 16 DDRAM 字节；
 - 中文判断：字节 >=0x80 视为双字节，成对处理；
 - 只刷新变化行的策略。
