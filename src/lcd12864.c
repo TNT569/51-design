@@ -147,7 +147,11 @@ void lcd_init(void) {
 #ifdef WORD_TESTER_LCD_STUB
   lcd_write_cmd(0x01u);
 #else
-  /* Idle levels exactly as the demo leaves them after reset (P2 = 0xFF). */
+  /* The board drives the module's RST# from P3.5, so reset it explicitly:
+   * low pulse, then the >= 40 ms the ST7920 needs before the first command. */
+  LCD_RST = 0;
+  delay_ms(2);
+  LCD_RST = 1;
   LCD_CS = 1;
   LCD_SID = 1;
   LCD_SCLK = 1;

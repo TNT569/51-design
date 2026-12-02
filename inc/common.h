@@ -4,20 +4,24 @@
 #include "memspace.h"
 #include "reg52.h"
 
-/* ST7920 12864 text LCD, three-wire synchronous serial interface.
- * PSB must be strapped low so the module selects serial mode. */
-#define LCD_CS P20
-#define LCD_SID P21
-#define LCD_SCLK P22
+/* HS12864-15C / ST7920, three-wire synchronous serial interface.
+ * Board wiring: pin 5 RS(CS) -> P3.2, pin 6 R/W(SID) -> P3.3,
+ * pin 7 E(SCLK) -> P3.4, pin 17 RST# -> P3.5, PSB strapped to GND. */
+#define LCD_CS P32
+#define LCD_SID P33
+#define LCD_SCLK P34
+#define LCD_RST P35
 
-/* Four keys on P1.0..P1.3, active low (internal weak pull-ups).
- * The physical order is defined here only; key.c maps bit index to event. */
+/* Four keys on P1.0..P1.3, active low to GND (internal weak pull-ups).
+ * Silkscreen KEY1..KEY4 runs top to bottom on P1.3..P1.0; mapping below is
+ * "top = UP, then DOWN, OK, Cancel". key.c keeps its event tables in P1.0..P1.3
+ * order, so change both places when swapping two keys. */
 #define KEY_PORT P1
 #define KEY_MASK 0x0fu
-#define KEY_BIT_UP 0u
-#define KEY_BIT_DOWN 1u
-#define KEY_BIT_OK 2u
-#define KEY_BIT_CANCEL 3u
+#define KEY_BIT_UP 3u
+#define KEY_BIT_DOWN 2u
+#define KEY_BIT_OK 1u
+#define KEY_BIT_CANCEL 0u
 #define KEY_COUNT 4u
 
 /* STC89C5xRC auxiliary RAM select (SFR 0x8E): bit1 EXTRAM = 1 routes MOVX to an

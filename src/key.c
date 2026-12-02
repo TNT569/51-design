@@ -8,12 +8,13 @@
 #define EVENT_QUEUE_SIZE 8u
 #define EVENT_QUEUE_MASK (EVENT_QUEUE_SIZE - 1u)
 
-/* Bit index -> event, so the physical order only lives in common.h. */
+/* Index = P1 bit. Order must stay in sync with KEY_BIT_* in common.h:
+ * P1.0 = KEY4 = Cancel, P1.1 = KEY3 = OK, P1.2 = KEY2 = Down, P1.3 = KEY1 = Up. */
 static const __code KeyEvent short_events[KEY_COUNT] = {
-  KEY_UP, KEY_DOWN, KEY_OK, KEY_CANCEL
+  KEY_CANCEL, KEY_OK, KEY_DOWN, KEY_UP
 };
 static const __code KeyEvent long_events[KEY_COUNT] = {
-  KEY_UP_LONG, KEY_DOWN_LONG, KEY_OK_LONG, KEY_CANCEL_LONG
+  KEY_CANCEL_LONG, KEY_OK_LONG, KEY_DOWN_LONG, KEY_UP_LONG
 };
 
 static __idata unsigned char stable;

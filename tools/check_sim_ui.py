@@ -15,7 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 IMAGE = ROOT / "build" / "sim" / "main.hex"
 MAP = ROOT / "build" / "sim" / "main.map"
 
-KEY_UP, KEY_DOWN, KEY_OK, KEY_CANCEL = 0, 1, 2, 3
+# P1 bit numbers, must match KEY_BIT_* in inc/common.h
+KEY_UP, KEY_DOWN, KEY_OK, KEY_CANCEL = 3, 2, 1, 0
 SHORT_STEPS = 28000
 IDLE_STEPS = 160000
 LONG_STEPS = 600000
