@@ -1,31 +1,22 @@
-/* Panel smoke test + XRAM self test, real ST7920 driver only.
+/* Bring-up image: real ST7920 driver + raw key readout, nothing else.
  *
- * Build:  make lcdtest      -> build/lcdtest.hex
- * Flash it and look at the four rows:
- *   row 0..2  are copied straight from code memory (they do not touch XRAM),
- *             so they must appear even if the extended RAM is broken;
- *   row 3     is "XRAM OK" or "XRAM BAD!".
+ * Flash build/lcdtest.hex and look at the panel:
+ *   row 0  "ST7920 12864 OK"   driver + RST + wiring alive
+ *   row 1  "K1=UP K2=DOWN"     current key mapping in firmware
+ *   row 2  "中文测试 OK"        GB2312 font (module must have the Chinese ROM)
+ *   row 3  "P1=0xFF --"        live P1 value and the key that is pressed
  *
- *   all four rows + XRAM OK   -> driver and XRAM are fine (STC89C52RC)
- *   rows 0..2 but "NO XRAM"   -> normal on an AT89C52: it has no MOVX RAM at
- *                               all, which is why the full firmware needs the
- *                               -DWORD_TESTER_NO_XRAM profile there
- *   nothing at all            -> wiring / PSB / contrast / CS polarity; retry
- *                               with -DLCD_CS_PULSE_PER_BYTE=1
+ * Press each key one at a time and note the hex value; that tells us exactly
+ * which P1 bit the silkscreen key is on.
+ *
+ * Build: make lcdtest
  */
 
 #include <stdint.h>
 
 #include "lcd12864.h"
+#include "reg52.h"
 
-/* STC89C5xRC auxiliary RAM select: bit1 EXTRAM. Clearing it forces MOVX to the
- * internal 256-byte AUXRAM instead of an (absent) external bus. Harmless on
- * parts without this SFR. */
-__sfr __at(0x8e) AUXR;
-
-/* Loop-based delays: accuracy does not matter, only that SCLK is slow enough.
- * (timer.h is deliberately not included: its interrupt prototype would pull the
- * Timer0 vector into this tiny image.) */
 void timer_delay_ticks(uint16_t ticks);
 
 void timer_delay_ticks(uint16_t ticks) {
@@ -43,42 +34,88 @@ void delay_ms(uint16_t ms) {
   }
 }
 
-/* Exactly 16 visible bytes plus the terminator, so lcd_write_row writes no NUL. */
-static const __code char msg0[] = "ST7920 12864 OK ";
-static const __code char msg1[] = "3-wire serial   ";
-static const __code char msg2[] = "\xd6\xd0\xce\xc4\xb2\xe2\xca\xd4 OK     ";
-static const __code char msg_ok[] = "XRAM OK         ";
-static const __code char msg_bad[] = "NO XRAM (AT89C) ";
+static const __code char row_driver[] = "ST7920 12864 OK ";
+static const __code char row_map[] = "K1=UP K2=DOWN   ";
+static const __code char row_font[] = "\xd6\xd0\xce\xc4\xb2\xe2\xca\xd4 OK     ";
 
-static volatile __xdata uint8_t probe[4];
+/* Built with -DWORD_TESTER_NO_XRAM, so this lands in idata and the same
+ * image runs on an AT89C52 (no MOVX RAM) and on the STC part. */
+static BUFFER_SPACE uint8_t screen_row[16];
+static __idata uint8_t last_p1 = 0xffu;
 
-static void put(const char __code *text, uint8_t row) {
+static void show(const char __code *text, uint8_t row) {
   uint8_t index;
-  uint8_t buffer[16];
 
   for (index = 0; index < 16u; ++index) {
-    buffer[index] = (uint8_t)text[index];
+    screen_row[index] = (uint8_t)text[index];
   }
   lcd_set_line(row);
-  lcd_write_row(buffer);
+  lcd_write_row(screen_row);
+}
+
+static uint8_t hex_digit(uint8_t value) {
+  value &= 0x0fu;
+  return (uint8_t)(value < 10u ? ('0' + value) : ('A' + value - 10u));
+}
+
+static void show_p1(uint8_t value) {
+  uint8_t index;
+
+  screen_row[0] = 'P';
+  screen_row[1] = '1';
+  screen_row[2] = '=';
+  screen_row[3] = '0';
+  screen_row[4] = 'x';
+  screen_row[5] = hex_digit(value >> 4);
+  screen_row[6] = hex_digit(value);
+  screen_row[7] = ' ';
+  if (value == 0xffu) {
+    screen_row[8] = '-';
+    screen_row[9] = '-';
+    screen_row[10] = ' ';
+  } else if (!(value & 0x01u)) {
+    screen_row[8] = 'K';
+    screen_row[9] = '4';          /* P1.0 */
+    screen_row[10] = ' ';
+  } else if (!(value & 0x02u)) {
+    screen_row[8] = 'K';
+    screen_row[9] = '3';          /* P1.1 */
+    screen_row[10] = ' ';
+  } else if (!(value & 0x04u)) {
+    screen_row[8] = 'K';
+    screen_row[9] = '2';          /* P1.2 */
+    screen_row[10] = ' ';
+  } else if (!(value & 0x08u)) {
+    screen_row[8] = 'K';
+    screen_row[9] = '1';          /* P1.3 */
+    screen_row[10] = ' ';
+  }
+  for (index = 11; index < 16u; ++index) {
+    screen_row[index] = ' ';
+  }
+  lcd_set_line(3);
+  lcd_write_row(screen_row);
 }
 
 void main(void) {
-  /* Must run before anything touches a __xdata buffer. */
-  AUXR &= (uint8_t)~0x02u;
-
-  probe[0] = 0x5a;
-  probe[1] = 0xa5;
-  probe[2] = 0x33;
-  probe[3] = 0x00;
+  uint8_t sample;
 
   lcd_init();
-  put(msg0, 0);
-  put(msg1, 1);
-  put(msg2, 2);
-  put((probe[0] == 0x5a && probe[1] == 0xa5 && probe[2] == 0x33
-       && probe[3] == 0x00) ? msg_ok : msg_bad, 3);
+  show(row_driver, 0);
+  show(row_map, 1);
+  show(row_font, 2);
+  show_p1(0xffu);
 
   while (1) {
+    sample = P1 & 0x0fu;
+    if (sample != (last_p1 & 0x0fu)) {
+      delay_ms(20);
+      sample = P1 & 0x0fu;
+      if (sample != (last_p1 & 0x0fu)) {
+        last_p1 = (uint8_t)(0xf0u | sample);
+        /* Keep the four low bits, show the full port value for clarity. */
+        show_p1((uint8_t)(0xf0u | sample));
+      }
+    }
   }
 }

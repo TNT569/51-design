@@ -32,12 +32,13 @@ static uint8_t sim_column;
     __asm nop __endasm;                                                        \
   } while (0)
 
-/* The known-good demo keeps CS high for the whole session: this module latches
- * the 24-bit frame on the 24th SCLK edge and ignores CS transitions. Driving CS
- * low after every byte is the only functional difference to the demo, so it is
- * now opt-in: define LCD_CS_PULSE_PER_BYTE for a module that needs CS edges. */
+/* Datasheet serial sample (HS12864-15C, chapter 7.4): CS is raised for the
+ * 24-bit frame and cleared again after every byte ("CLR CS" in WCOM/WCODE), so
+ * CS idles low. The Proteus model also works with CS tied high, which is why
+ * this used to be optional - on the real panel the pulse is required.
+ * Build with -DLCD_CS_PULSE_PER_BYTE=0 to hold CS high instead. */
 #ifndef LCD_CS_PULSE_PER_BYTE
-#define LCD_CS_PULSE_PER_BYTE 0
+#define LCD_CS_PULSE_PER_BYTE 1
 #endif
 
 static void serial_bit(uint8_t value) {
@@ -135,7 +136,7 @@ void lcd_set_line(uint8_t row) {
 #endif
 }
 
-void lcd_write_row(const uint8_t *bytes) {
+void lcd_write_row(const uint8_t BUFFER_SPACE *bytes) {
   uint8_t column;
 
   for (column = 0; column < DISPLAY_COLS; ++column) {

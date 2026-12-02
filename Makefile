@@ -19,6 +19,7 @@ CPPFLAGS += -DWORD_TESTER_SIMULATOR -DWORD_TESTER_NO_XRAM
 SOURCES := $(filter-out src/eeprom_record.c src/iap_eeprom.c src/serial_vocab.c src/uart.c,$(SOURCES))
 endif
 CODE_SIZE ?= 8192
+BRINGUP_FLAGS := -mmcs51 --model-small --iram-size 256 --xram-loc 0 --xram-size 0 --code-size $(CODE_SIZE)
 EEPROM_BASE ?= 0x2000
 DEVICE_FLAGS := -mmcs51 --model-small --iram-size 256 --xram-loc 0 --xram-size $(XRAM_SIZE) --code-size $(CODE_SIZE)
 CPPFLAGS += -DEEPROM_BASE=$(EEPROM_BASE)
@@ -26,7 +27,7 @@ HEADERS := $(wildcard inc/*.h)
 OBJECTS := $(patsubst src/%.c,$(BUILD_DIR)/%.rel,$(SOURCES))
 TOOLS := tools/vocab_gen.py tools/ui_gen.py tools/check_encoding.py
 
-.PHONY: all sim simlcd clean vocab ui check-encoding check-generated hosttest lcdtest
+.PHONY: all sim simlcd clean vocab ui check-encoding check-generated hosttest lcdtest uarttest pantest
 
 all: $(TARGET).hex
 	@echo "device image : $(TARGET).hex"
@@ -36,13 +37,33 @@ all: $(TARGET).hex
 lcdtest: $(BUILD_DIR)/lcdtest.hex
 	@echo "panel smoke test: $(BUILD_DIR)/lcdtest.hex"
 
+uarttest: $(BUILD_DIR)/uarttest.hex
+	@echo "UART + LCD sweep probe: $(BUILD_DIR)/uarttest.hex"
+
+pantest: $(BUILD_DIR)/pantest.hex
+	@echo "panel blink test: $(BUILD_DIR)/pantest.hex"
+
+$(BUILD_DIR)/pantest_main.rel: tools/pantest_main.c $(HEADERS) Makefile | $(BUILD_DIR)
+	$(SDCC) $(BRINGUP_FLAGS) --std-c99 $(OPT) -Iinc -c -o $@ $<
+
+$(BUILD_DIR)/pantest.hex: $(BUILD_DIR)/pantest_main.rel Makefile
+	$(SDCC) $(BRINGUP_FLAGS) --out-fmt-ihx -o $@ $(BUILD_DIR)/pantest_main.rel
+
+$(BUILD_DIR)/uarttest_main.rel: tools/uarttest_main.c $(HEADERS) Makefile | $(BUILD_DIR)
+	$(SDCC) $(BRINGUP_FLAGS) --std-c99 $(OPT) -Iinc -c -o $@ $<
+
+$(BUILD_DIR)/uarttest.hex: $(BUILD_DIR)/uarttest_main.rel Makefile
+	$(SDCC) $(BRINGUP_FLAGS) --out-fmt-ihx -o $@ $(BUILD_DIR)/uarttest_main.rel
+
 LCDTEST_OBJECTS := $(BUILD_DIR)/lcdtest_main.rel $(BUILD_DIR)/lcdtest_lcd.rel
 
+# The bring-up image must run on an AT89C52 as well, so it keeps every buffer in
+# idata (-DWORD_TESTER_NO_XRAM) and uses no MOVX at all.
 $(BUILD_DIR)/lcdtest_lcd.rel: src/lcd12864.c $(HEADERS) Makefile | $(BUILD_DIR)
-	$(SDCC) $(DEVICE_FLAGS) $(CPPFLAGS) --std-c99 $(OPT) -Iinc -c -o $@ $<
+	$(SDCC) $(DEVICE_FLAGS) $(CPPFLAGS) -DWORD_TESTER_NO_XRAM --std-c99 $(OPT) -Iinc -c -o $@ $<
 
 $(BUILD_DIR)/lcdtest_main.rel: tools/lcdtest_main.c $(HEADERS) Makefile | $(BUILD_DIR)
-	$(SDCC) $(DEVICE_FLAGS) $(CPPFLAGS) --std-c99 $(OPT) -Iinc -c -o $@ $<
+	$(SDCC) $(DEVICE_FLAGS) $(CPPFLAGS) -DWORD_TESTER_NO_XRAM --std-c99 $(OPT) -Iinc -c -o $@ $<
 
 $(BUILD_DIR)/lcdtest.hex: $(LCDTEST_OBJECTS) Makefile
 	$(SDCC) $(DEVICE_FLAGS) --out-fmt-ihx -o $@ $(LCDTEST_OBJECTS)
