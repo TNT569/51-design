@@ -3,16 +3,19 @@
 
 typedef enum {
   KEY_NONE,
-  KEY_K1,
-  KEY_K2,
-  KEY_K3,
-  KEY_K1_LONG,
-  KEY_K2_LONG,
-  KEY_K3_LONG
+  KEY_UP,
+  KEY_DOWN,
+  KEY_OK,
+  KEY_CANCEL,
+  KEY_UP_LONG,
+  KEY_DOWN_LONG,
+  KEY_OK_LONG,
+  KEY_CANCEL_LONG
 } KeyEvent;
 
 void key_init(void);
 void key_scan(void);
 KeyEvent key_next(void);
+void key_flush(void);
 
 #endif

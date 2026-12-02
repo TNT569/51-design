@@ -43,6 +43,6 @@ targets:
     uploadConfigMap:
       Custom:
         bin: ""
-        commandLine: python ./tools/stcflash.py -p COM3 "${hexFile}"
+        commandLine: stcgal -P stc89 -p COM3 "${hexFile}"
         eraseChipCommand: ""
     uploader: Custom

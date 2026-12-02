@@ -1,0 +1,2 @@
+# Generated GB2312 header: keep git from rendering it as UTF-8 text.
+inc/ui_text.h -diff

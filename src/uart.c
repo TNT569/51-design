@@ -77,11 +77,23 @@ int uart_read(void) {
   return byte;
 }
 
+void uart_write_byte(uint8_t value) {
+  while (!tx_ready) {
+  }
+  tx_ready = 0;
+  SBUF = value;
+}
+
 void uart_write(const char *text) {
   while (*text) {
-    while (!tx_ready) {
-    }
-    tx_ready = 0;
-    SBUF = *text++;
+    uart_write_byte((uint8_t)*text++);
   }
+}
+
+void uart_flush(void) {
+  ES = 0;
+  tail = head;
+  overflow = 0;
+  discard_line = 0;
+  ES = 1;
 }

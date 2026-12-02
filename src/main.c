@@ -1,7 +1,14 @@
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "common.h"
+#include "display.h"
 #include "error_log.h"
 #include "key.h"
-#include "lcd1602.h"
+#include "lcd12864.h"
+#include "memspace.h"
 #include "timer.h"
+#include "ui_text.h"
 #include "vocab.h"
 
 #ifndef WORD_TESTER_SIMULATOR
@@ -10,204 +17,516 @@
 #endif
 
 typedef enum {
-  STATE_HOME,
-  STATE_TEST,
-  STATE_BROWSE,
-  STATE_RESULT,
-  STATE_REVIEW
-} State;
+  SCREEN_MENU,
+  SCREEN_WORD,
+  SCREEN_IMPORT,
+  SCREEN_SUMMARY
+} Screen;
 
-static State state;
-static unsigned char browse_position;
-static unsigned char review_position;
-static __idata Word visible_word;
-static __idata char line[LCD_COLUMNS + 1];
+#define MENU_ITEMS 4u
 
-static void clear_line(void) {
-  unsigned char i;
+#define FEEDBACK_TICKS UI_FEEDBACK_TICKS
+#define MESSAGE_TICKS UI_MESSAGE_TICKS
+#define INPUT_LOCK_TICKS UI_INPUT_LOCK_TICKS
 
-  for (i = 0; i < LCD_COLUMNS; ++i) {
-    line[i] = ' ';
+static __idata Screen screen;
+static __idata bool list_errors;
+static __idata bool revealed;
+static __idata uint8_t position;
+static __idata uint8_t menu;
+static __idata uint8_t list_total;
+static __idata uint8_t row_length;
+
+static __idata bool overlay_active;
+static __idata uint16_t overlay_deadline;
+static __idata uint16_t input_lock_until;
+
+static BUFFER_SPACE char row_text[DISPLAY_COLS + 1u];
+
+#ifndef WORD_TESTER_SIMULATOR
+static __idata uint8_t last_import_state;
+static __idata uint8_t last_import_received;
+#endif
+
+/* ---------------------------------------------------------------- row build */
+
+static void row_begin(void) {
+  row_length = 0;
+  row_text[0] = '\0';
+}
+
+static void row_add_digit(uint8_t value) {
+  if (row_length < DISPLAY_COLS) {
+    row_text[row_length++] = (char)('0' + (value % 10u));
+    row_text[row_length] = '\0';
   }
-  line[LCD_COLUMNS] = '\0';
 }
 
-static void put_text(unsigned char col, const char *text) {
-  while (col < LCD_COLUMNS && *text) {
-    line[col++] = *text++;
+static void row_add(const char *text) {
+  while (*text && row_length < DISPLAY_COLS) {
+    row_text[row_length++] = *text++;
+  }
+  row_text[row_length] = '\0';
+}
+
+static void row_add_number(uint8_t value, uint8_t digits) {
+  if (digits >= 3u) {
+    uint8_t hundreds = 0;
+    while (value >= 100u) {
+      value = (uint8_t)(value - 100u);
+      ++hundreds;
+    }
+    row_add_digit(hundreds);
+  }
+  if (digits >= 2u) {
+    uint8_t tens = 0;
+    while (value >= 10u) {
+      value = (uint8_t)(value - 10u);
+      ++tens;
+    }
+    row_add_digit(tens);
+  }
+  row_add_digit(value);
+}
+
+static void row_show(uint8_t line) {
+  display_row_bytes(line, (const uint8_t BUFFER_SPACE *)row_text, row_length);
+}
+
+static void meaning_row(void) {
+  uint8_t index = 0;
+
+  while (index < DISPLAY_COLS && vocab_word.meaning[index]) {
+    ++index;
+  }
+  display_row_bytes(2, (const uint8_t BUFFER_SPACE *)vocab_word.meaning, index);
+}
+
+/* ------------------------------------------------------------------- screens */
+
+static void draw_menu(void) {
+  uint8_t item;
+
+  for (item = 0; item < MENU_ITEMS; ++item) {
+    row_begin();
+    row_add(menu == item ? ">" : " ");
+    if (item == 0u) {
+      row_add(UI_MENU_1);
+    } else if (item == 1u) {
+      row_add(UI_MENU_2);
+      row_add_number(errors_count(), 2u);
+      row_add(UI_CLOSE_PAREN);
+    } else if (item == 2u) {
+      row_add(UI_MENU_3);
+    } else {
+      row_add(UI_MENU_4);
+    }
+    row_show(item);
   }
 }
 
-static void put_number(unsigned char col, unsigned char value) {
-  line[col] = '0' + value / 10u;
-  line[col + 1] = '0' + value % 10u;
+static bool load_current(void) {
+  if (list_errors) {
+    list_total = errors_count();
+    return errors_read(position, &vocab_word);
+  }
+  list_total = quiz_total();
+  return quiz_read(position, &vocab_word);
 }
 
-static void draw_word(unsigned char position, bool show_meaning) {
-  if (!quiz_read(position, &visible_word)) {
-    lcd_print(1, "Read failed");
-    lcd_print(2, show_meaning ? "[<][>][M]" : "[Y][N][M]");
+static void draw_word(void) {
+  if (!load_current()) {
+    screen = SCREEN_MENU;
+    draw_menu();
     return;
   }
-  clear_line();
-  put_number(0, position + 1);
-  line[2] = '/';
-  put_number(3, quiz_total());
-  put_text(6, visible_word.spelling);
-  lcd_print(1, line);
-
-  clear_line();
-  if (show_meaning) {
-    put_text(0, visible_word.meaning);
-    put_text(7, "[<][>][M]");
+  row_begin();
+  row_add("[");
+  if (list_errors) {
+    row_add(UI_TAG_ERROR);
+    row_add_number((uint8_t)(position + 1u), 2u);
+    row_add("/");
+    row_add_number(list_total, 2u);
   } else {
-    put_text(0, visible_word.part);
-    put_text(7, "[Y][N][M]");
+    row_add_number((uint8_t)(position + 1u), 3u);
+    row_add("/");
+    row_add_number(list_total, 3u);
   }
-  lcd_print(2, line);
+  row_add("]");
+  if (revealed) {
+    row_add(" ");
+    row_add((const char *)vocab_word.part);
+  } else if (!list_errors) {
+    row_add(UI_TAG_DAILY);
+  }
+  row_show(0);
+
+  row_begin();
+  row_add((const char *)vocab_word.spelling);
+  row_show(1);
+
+  if (!revealed) {
+    row_begin();
+    row_add((const char *)vocab_word.part);
+    row_show(2);
+    row_begin();
+    row_add(UI_HINT_MEANING);
+    row_show(3);
+  } else {
+    meaning_row();
+    row_begin();
+    row_add(list_errors ? UI_HINT_ERRBOOK : UI_HINT_JUDGE);
+    row_show(3);
+  }
 }
 
-static void draw_result(void) {
-  unsigned char percent = quiz_accuracy();
+static void draw_summary(void) {
+  uint8_t accurate;
 
-  clear_line();
-  put_text(0, "Total:");
-  put_number(6, quiz_answered());
-  put_text(8, " Know:");
-  put_number(14, quiz_known());
-  lcd_print(1, line);
+  row_begin();
+  row_add(UI_RESULT_ANSWERED);
+  row_add_number(quiz_answered(), 2u);
+  row_add(" ");
+  row_add(UI_RESULT_KNOWN);
+  row_add_number(quiz_known(), 2u);
+  row_show(0);
 
-  clear_line();
-  put_text(0, "Acc:");
-  if (percent == 100) {
-    put_text(4, "100");
+  accurate = quiz_accuracy();
+  row_begin();
+  row_add(UI_RESULT_RATE);
+  if (accurate >= 100u) {
+    row_add("100");
   } else {
-    put_number(5, percent);
-    if (percent < 10) {
-      line[5] = ' ';
-    }
+    row_add_number(accurate, 2u);
   }
-  line[7] = '%';
-  put_text(11, "[RST]");
-  lcd_print(2, line);
+  row_add("%");
+  row_show(1);
+
+  row_begin();
+  row_show(2);
+
+  row_begin();
+  row_add(UI_HINT_RESULT);
+  row_show(3);
 }
+
+#ifndef WORD_TESTER_SIMULATOR
+static void draw_import(void) {
+  const char __code *status = UI_IMPORT_WAIT;
+
+  switch ((ImportState)last_import_state) {
+  case IMPORT_RECEIVING:
+    status = UI_IMPORT_RECV;
+    break;
+  case IMPORT_DONE:
+    status = UI_IMPORT_DONE;
+    break;
+  case IMPORT_FAILED:
+    status = UI_IMPORT_FAIL;
+    break;
+  default:
+    break;
+  }
+  row_begin();
+  row_add(UI_IMPORT_TITLE);
+  row_show(0);
+  row_begin();
+  row_add(status);
+  row_show(1);
+  row_begin();
+  row_add(UI_IMPORT_COUNT);
+  row_add_number(last_import_received, 3u);
+  row_add("/");
+  row_add_number(serial_vocab_total(), 3u);
+  row_show(2);
+  row_begin();
+  row_add(UI_IMPORT_HINT);
+  row_show(3);
+}
+#endif
 
 static void draw_screen(void) {
-  switch (state) {
-  case STATE_HOME:
-    lcd_print(1, "Word Tester v1.0");
-    lcd_print(2, "[ALL] [ERR] [GO]");
+  switch (screen) {
+  case SCREEN_MENU:
+    draw_menu();
     break;
-  case STATE_TEST:
-    draw_word(quiz_answered(), false);
+  case SCREEN_WORD:
+    draw_word();
     break;
-  case STATE_BROWSE:
-    draw_word(browse_position, true);
+  case SCREEN_SUMMARY:
+    draw_summary();
     break;
-  case STATE_RESULT:
-    draw_result();
+#ifndef WORD_TESTER_SIMULATOR
+  case SCREEN_IMPORT:
+    draw_import();
     break;
-  case STATE_REVIEW:
-    draw_word(review_position, true);
+#endif
+  default:
     break;
   }
 }
 
-static void find_miss(signed char position, signed char step) {
-  signed char limit = quiz_answered();
+static void show_overlay(const char __code *text, uint16_t ticks) {
+  /* Draw the underlying screen first, then put the prompt on row 3 only: the
+   * word above stays visible and only one row is rewritten. */
+  draw_screen();
+  row_begin();
+  row_add(text);
+  row_show(3);
+  overlay_active = true;
+  overlay_deadline = (uint16_t)(timer_ticks() + ticks);
+  input_lock_until = (uint16_t)(timer_ticks() + INPUT_LOCK_TICKS);
+}
 
-  while (position >= 0 && position < limit) {
-    if (quiz_missed(position)) {
-      review_position = position;
-      state = STATE_REVIEW;
+/* --------------------------------------------------------------------- flow */
+
+static void start_round(bool errors_only) {
+  list_errors = errors_only;
+  if (errors_only) {
+    if (!errors_start()) {
+      show_overlay(UI_MSG_EMPTY, MESSAGE_TICKS);
       return;
     }
-    position += step;
+  } else if (!quiz_start(false)) {
+    show_overlay(UI_MSG_EMPTY, MESSAGE_TICKS);
+    return;
   }
+  position = 0;
+  revealed = false;
+  screen = SCREEN_WORD;
+  draw_screen();
 }
 
-static void handle_key(KeyEvent event) {
-  switch (state) {
-  case STATE_HOME:
-    if (event == KEY_K1 || event == KEY_K2 || event == KEY_K3) {
-      if (!quiz_start(event == KEY_K2)) {
-        lcd_print(1, "No wrong words");
-        return;
-      }
-      state = STATE_TEST;
+static void move_word(int8_t step) {
+  uint8_t count = list_errors ? errors_count() : quiz_total();
+
+  if (count == 0u) {
+    return;
+  }
+  if (step < 0) {
+    position = (uint8_t)(position == 0u ? count - 1u : position - 1u);
+  } else {
+    ++position;
+    if (position >= count) {
+      position = 0;
     }
-    break;
-  case STATE_TEST:
-    if (event == KEY_K1 || event == KEY_K2) {
-      if (!quiz_answer(event == KEY_K1)) {
-        lcd_print(2, "Save failed");
-        return;
-      }
-      if (quiz_answered() == quiz_total()) {
-        state = STATE_RESULT;
-      }
-    } else if (event == KEY_K3) {
-      browse_position = quiz_answered();
-      state = STATE_BROWSE;
-    } else if (event == KEY_K3_LONG) {
-      state = STATE_RESULT;
-    }
-    break;
-  case STATE_BROWSE:
-    if (event == KEY_K1 && browse_position > 0) {
-      --browse_position;
-    } else if (event == KEY_K2 && browse_position + 1 < quiz_total()) {
-      ++browse_position;
-    } else if (event == KEY_K3) {
-      state = STATE_TEST;
-    }
-    break;
-  case STATE_RESULT:
-    if (event == KEY_K1) {
-      find_miss((signed char)quiz_answered() - 1, -1);
-    } else if (event == KEY_K2) {
-      find_miss(0, 1);
-    } else if (event == KEY_K3) {
-      quiz_restart();
-      state = STATE_TEST;
-    } else if (event == KEY_K3_LONG) {
-      state = STATE_HOME;
-    }
-    break;
-  case STATE_REVIEW:
-    if (event == KEY_K1) {
-      find_miss((signed char)review_position - 1, -1);
-    } else if (event == KEY_K2) {
-      find_miss(review_position + 1, 1);
-    } else if (event == KEY_K3) {
-      state = STATE_RESULT;
-    } else if (event == KEY_K3_LONG) {
-      state = STATE_HOME;
-    }
-    break;
   }
   draw_screen();
+}
+
+static void judge(bool known) {
+  uint8_t next;
+
+  if (!quiz_answer_at(position, known)) {
+    show_overlay(UI_MSG_SAVE_FAIL, MESSAGE_TICKS);
+    return;
+  }
+  next = quiz_next_position();
+  if (next >= quiz_total()) {
+    screen = SCREEN_SUMMARY;
+    draw_screen();
+    return;
+  }
+  position = next;
+  revealed = false;
+  show_overlay(known ? UI_MSG_KNOWN : UI_MSG_MISSED, FEEDBACK_TICKS);
+}
+
+static void error_judge(bool remove) {
+  if (remove) {
+    if (!errors_remove(position)) {
+      show_overlay(UI_MSG_SAVE_FAIL, MESSAGE_TICKS);
+      return;
+    }
+    if (errors_count() == 0u) {
+      screen = SCREEN_MENU;
+      show_overlay(UI_MSG_CLEARED, MESSAGE_TICKS);
+      return;
+    }
+    if (position >= errors_count()) {
+      position = 0;
+    }
+    revealed = false;
+    show_overlay(UI_MSG_REMOVED, FEEDBACK_TICKS);
+    return;
+  }
+  if (errors_count() == 0u) {
+    screen = SCREEN_MENU;
+    show_overlay(UI_MSG_EMPTY, MESSAGE_TICKS);
+    return;
+  }
+  ++position;
+  if (position >= errors_count()) {
+    position = 0;
+  }
+  revealed = false;
+  show_overlay(UI_MSG_KEPT, FEEDBACK_TICKS);
+}
+
+static void clear_error_book(void) {
+  if (!errors_clear()) {
+    show_overlay(UI_MSG_SAVE_FAIL, MESSAGE_TICKS);
+    return;
+  }
+  show_overlay(UI_MSG_CLEARED, MESSAGE_TICKS);
+}
+
+#ifndef WORD_TESTER_SIMULATOR
+static void start_import(void) {
+  serial_vocab_cancel();
+  last_import_state = (uint8_t)serial_vocab_state();
+  last_import_received = serial_vocab_received();
+  screen = SCREEN_IMPORT;
+  draw_screen();
+}
+
+static void poll_import(void) {
+  uint8_t state;
+  uint8_t received;
+
+  serial_vocab_poll();
+  state = (uint8_t)serial_vocab_state();
+  received = serial_vocab_received();
+  if (state != last_import_state || received != last_import_received) {
+    last_import_state = state;
+    last_import_received = received;
+    draw_import();
+  }
+}
+#endif
+
+/* --------------------------------------------------------------- key router */
+
+static void handle_key(KeyEvent event) {
+  if (event == KEY_NONE) {
+    return;
+  }
+  /* A press right after judging must not grade the next word by accident, but a
+   * deliberate press dismisses the prompt instead of waiting for it. */
+  if ((int16_t)(timer_ticks() - input_lock_until) < 0) {
+    return;
+  }
+  overlay_active = false;
+
+  switch (screen) {
+  case SCREEN_MENU:
+    if (event == KEY_UP || event == KEY_DOWN) {
+      menu = (uint8_t)(event == KEY_UP ? (menu + MENU_ITEMS - 1u) % MENU_ITEMS
+                                       : (menu + 1u) % MENU_ITEMS);
+      draw_menu();
+    } else if (event == KEY_OK || event == KEY_OK_LONG) {
+      if (menu == 0u) {
+        start_round(false);
+      } else if (menu == 1u) {
+        start_round(true);
+      } else if (menu == 2u) {
+#ifndef WORD_TESTER_SIMULATOR
+        start_import();
+#else
+        show_overlay(UI_MSG_IMPORT_ERR, MESSAGE_TICKS);
+#endif
+      } else {
+        clear_error_book();
+      }
+    }
+    break;
+  case SCREEN_WORD:
+    if (!revealed) {
+      if (event == KEY_OK || event == KEY_OK_LONG) {
+        revealed = true;
+        draw_screen();
+      } else if (event == KEY_CANCEL || event == KEY_CANCEL_LONG) {
+        screen = SCREEN_MENU;
+        draw_screen();
+      } else if (event == KEY_UP || event == KEY_DOWN) {
+        move_word(event == KEY_UP ? -1 : 1);
+      }
+    } else if (event == KEY_OK) {
+      /* V: mastered / remove it from the error book. */
+      if (list_errors) {
+        error_judge(true);
+      } else {
+        judge(true);
+      }
+    } else if (event == KEY_CANCEL) {
+      /* X: "I do not know it" / keep it in the error book. */
+      if (list_errors) {
+        error_judge(false);
+      } else {
+        judge(false);
+      }
+    } else if (event == KEY_CANCEL_LONG) {
+      screen = SCREEN_MENU;
+      draw_screen();
+    }
+    break;
+  case SCREEN_SUMMARY:
+    if (event == KEY_OK || event == KEY_OK_LONG) {
+      quiz_restart();
+      position = 0;
+      revealed = false;
+      screen = SCREEN_WORD;
+      draw_screen();
+    } else if (event == KEY_CANCEL || event == KEY_CANCEL_LONG) {
+      screen = SCREEN_MENU;
+      draw_screen();
+    }
+    break;
+#ifndef WORD_TESTER_SIMULATOR
+  case SCREEN_IMPORT:
+    if (event == KEY_CANCEL) {
+      serial_vocab_cancel();
+      screen = SCREEN_MENU;
+      show_overlay(UI_MSG_ABORTED, MESSAGE_TICKS);
+    }
+    break;
+#endif
+  default:
+    break;
+  }
 }
 
 void main(void) {
   KeyEvent event;
 
+  /* Every row buffer lives in XRAM; make sure MOVX hits the chip's internal
+   * AUXRAM and not an absent external bus. */
+  AUXR &= (uint8_t)~0x02u;
+
   key_init();
   timer_init();
-  lcd_init_4bit();
+  lcd_init();
+  display_invalidate();
+  /* Visible proof that the panel and the driver work, printed before anything
+   * that touches the EEPROM: if this line never appears, the fault is in the
+   * wiring/driver or in the flashed image, not in the storage layer. */
+  row_begin();
+  row_add("ST7920 12864 OK");
+  row_show(0);
+
   error_log_init();
   vocab_init();
+  screen = SCREEN_MENU;
+  menu = 0;
   draw_screen();
 #ifndef WORD_TESTER_SIMULATOR
   uart_init();
+  serial_vocab_init();
 #endif
+
   while (1) {
     event = key_next();
     if (event != KEY_NONE) {
       handle_key(event);
     }
 #ifndef WORD_TESTER_SIMULATOR
-    serial_vocab_poll();
+    if (screen == SCREEN_IMPORT) {
+      poll_import();
+    }
 #endif
+    if (overlay_active && (int16_t)(timer_ticks() - overlay_deadline) >= 0) {
+      overlay_active = false;
+      draw_screen();
+    }
   }
 }
