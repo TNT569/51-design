@@ -155,9 +155,9 @@ X/V 的动作在 `main.c` 的 `SCREEN_WORD` 分支里：当前 OK 走 `judge(tru
 
 ```text
 A5 | TYPE | LEN | PAYLOAD
-02 BEGIN  len 2  = count（1..36，超过 NAK 'N'，不擦任何扇区）
-03 RECORD len 40 = index(2) + Word(38)，index 必须等于已收条数（否则 NAK 'T'）
-04 END    len 0  = 提交（递增 count 必须等于 total，否则 NAK 'T'）
+02 BEGIN  len 2  = count（1..38，超过 NAK 'N'，不擦任何扇区）
+03 RECORD len 36 = index(2) + Word(34)，index 必须等于已收条数（否则 NAK 'T'）
+04 END    len 0  = 提交（必须已收满 total，否则 NAK 'T'）
 05 ABORT  len 0
 应答：06 ACK；15 + 原因码（F 格式 / N 空间 / S 保存失败 / T 序号 / A 未开始）
 ```
@@ -165,7 +165,14 @@ A5 | TYPE | LEN | PAYLOAD
 - 无 CRC：帧短、PC 工具是唯一写入方，靠停等 ACK 与长度检查兜底。
 - 全程写非活动 Bank；`END` 追加状态记录（bank+count）为唯一提交点，ABORT/超时/掉电都不动旧库。
 - IAP 擦扇区在临界区阻塞数十毫秒，主机必须收到 ACK 再发下一帧。
-- 用法：`python3 tools/vocab_import.py --port COM3 data/vocab.csv`；`--dry-run` 离线检查帧。
+- **设备只在与 PC 通信的“3.热词库导入”界面轮询 UART**，所以顺序是：
+  设备上电 → 菜单选 3 → 屏上出现“等待连接” → 再运行工具。工具对 BEGIN 默认重试 4 次
+  （`--retries`），期间在设备上进入该界面即可，不必抢时间。
+- 用法：`python3 tools/vocab_import.py --port COM3 data/vocab.csv`
+  （`--dry-run` 只生成帧不发送；`--timeout` / `--retries` 可调）。
+- **离线协议自检**：`make framecheck` 会用 `--dry-run` 生成 `/tmp/frames.bin`，再逐字节喂给
+  **固件里同一份解析器**（主机编译），打印每帧 ACK/NAK 与导入后的词表。改协议或改工具后
+  先跑这个，不用上板。实测 10 词 = 398 字节 / 12 帧 → 12×ACK，`quiz_total=20`。
 
 ## 9. 与 SPEC 的差异（本次精简确认）
 

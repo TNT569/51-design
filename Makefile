@@ -27,7 +27,7 @@ HEADERS := $(wildcard inc/*.h)
 OBJECTS := $(patsubst src/%.c,$(BUILD_DIR)/%.rel,$(SOURCES))
 TOOLS := tools/vocab_gen.py tools/ui_gen.py tools/check_encoding.py
 
-.PHONY: all sim simlcd clean vocab ui check-encoding check-generated hosttest lcdtest uarttest pantest
+.PHONY: all sim simlcd clean vocab ui check-encoding check-generated hosttest framecheck lcdtest uarttest pantest
 
 all: $(TARGET).hex
 	@echo "device image : $(TARGET).hex"
@@ -92,6 +92,19 @@ inc/ui_text.h: data/ui_text.utf8.h tools/ui_gen.py
 HOST_SOURCES := tools/host_protocol_test.c tools/host_stubs.c \
 	src/serial_vocab.c src/vocab.c src/eeprom_record.c src/error_log.c
 HOST_HEADERS := $(wildcard inc/*.h) tools/sdcc_compat.h
+
+FRAMES ?= /tmp/frames.bin
+
+framecheck: $(BUILD_DIR)/hostframes
+	$(PYTHON) tools/vocab_import.py --dry-run $(FRAMES)
+	./$(BUILD_DIR)/hostframes $(FRAMES)
+
+$(BUILD_DIR)/hostframes: tools/host_frames.c tools/host_stubs.c \
+	src/serial_vocab.c src/vocab.c src/eeprom_record.c src/error_log.c $(HOST_HEADERS) | $(BUILD_DIR)
+	$(CC) -std=c99 -Wall -Wextra -DWORD_TESTER_HOST -DEEPROM_BASE=$(EEPROM_BASE) \
+	  -include tools/sdcc_compat.h -Iinc -o $@ \
+	  tools/host_frames.c tools/host_stubs.c src/serial_vocab.c src/vocab.c \
+	  src/eeprom_record.c src/error_log.c
 
 hosttest: $(HOST_SOURCES) $(HOST_HEADERS) Makefile | $(BUILD_DIR)
 	$(CC) -std=c99 -Wall -Wextra -DWORD_TESTER_HOST -DEEPROM_BASE=$(EEPROM_BASE) \

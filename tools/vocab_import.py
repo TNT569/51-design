@@ -91,21 +91,27 @@ class FakeLink:
         pass
 
 
-def exchange(link, data, timeout):
-    link.write(data)
-    reply = b""
-    deadline = time.time() + timeout
+def read_byte(link, deadline):
     while time.time() < deadline:
         chunk = link.read(1)
-        if not chunk:
-            continue
-        code = chunk[0]
-        if code == ACK:
-            return True, ""
-        if code == NAK:
-            reason = link.read(1)
-            return False, REASONS.get(reason, f"unknown reason {reason!r}")
-    return False, "timeout"
+        if chunk:
+            return chunk
+    return b""
+
+
+def exchange(link, data, timeout):
+    deadline = time.time() + timeout
+    link.write(data)
+    code = read_byte(link, deadline)
+    if code == bytes([ACK]):
+        return True, ""
+    if code == bytes([NAK]):
+        reason = read_byte(link, deadline)
+        return False, REASONS.get(reason, f"unknown reason {reason!r}")
+    if not code:
+        return False, (f"timeout after {timeout:g}s "
+                       "(is the device on menu item 3, 热词库导入?)")
+    return False, f"unexpected reply 0x{code[0]:02X}"
 
 
 def main():
@@ -114,6 +120,9 @@ def main():
     parser.add_argument("--port", help="serial port, e.g. COM3 or /dev/ttyUSB0")
     parser.add_argument("--baud", type=int, default=9600)
     parser.add_argument("--timeout", type=float, default=2.0)
+    parser.add_argument("--retries", type=int, default=4,
+                        help="how often to repeat BEGIN while the device is not "
+                             "yet listening (default 4)")
     parser.add_argument("--dry-run", nargs="?", const="-", metavar="BIN",
                         help="do not use a port; optionally write the frames to BIN")
     args = parser.parse_args()
@@ -122,6 +131,8 @@ def main():
     words = [encode_word(spelling, part, meaning) for spelling, part, meaning in rows]
     frames = build_frames(words)
     print(f"{len(words)} words, {sum(map(len, frames))} bytes in {len(frames)} frames")
+    if args.dry_run is None and not args.port:
+        raise SystemExit("either --port or --dry-run is required")
 
     if args.dry_run is not None:
         link = FakeLink()
@@ -129,24 +140,42 @@ def main():
             pathlib.Path(args.dry_run).write_bytes(b"".join(frames))
             print(f"wrote frames to {args.dry_run}")
     else:
-        if not args.port:
-            raise SystemExit("either --port or --dry-run is required")
+        print(f"device must be on menu item 3 (热词库导入) before sending")
         link = SerialLink(args.port, args.baud, args.timeout)
 
     ok = 0
+    committed = False
     try:
         for index, data in enumerate(frames):
             good, reason = exchange(link, data, args.timeout)
+            if not good and index == 0:
+                # The device only serves UART while the import screen is open;
+                # repeat BEGIN instead of failing on the first silent second.
+                for attempt in range(1, args.retries):
+                    print(f"\nno reply to BEGIN, retrying "
+                          f"({attempt + 1}/{args.retries}) ...")
+                    good, reason = exchange(link, data, args.timeout)
+                    if good:
+                        break
             if not good:
-                print(f"frame {index} rejected: {reason}")
+                print(f"\nframe {index} rejected: {reason}")
                 exchange(link, frame(ABORT), args.timeout)
                 raise SystemExit(1)
             ok += 1
-            if index >= 2 and index < len(frames) - 1:
-                print(f"\rreceived {index - 1}/{len(words)}", end="", flush=True)
+            if 1 <= index <= len(words):
+                print(f"\rreceived {index}/{len(words)}", end="", flush=True)
+            elif index == len(words) + 1:
+                committed = True
     finally:
         link.close()
-    print(f"\nACK {ok}/{len(frames)} frames, vocabulary committed")
+    print()
+    if args.dry_run is not None:
+        print(f"dry run: {ok}/{len(frames)} frames acknowledged by the fake link; "
+              f"nothing was sent")
+    elif committed:
+        print(f"ACK {ok}/{len(frames)} frames, vocabulary committed")
+    else:
+        print(f"ACK {ok}/{len(frames)} frames, but END was not reached")
 
 
 if __name__ == "__main__":
